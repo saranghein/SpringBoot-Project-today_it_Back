@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.todayit.place.ingestion.service.PlaceJobLock;
 import com.todayit.place.raw.config.NationwideCollectionProperties;
 import com.todayit.place.raw.config.RawCollectionProperties;
 import com.todayit.place.raw.config.TourApiRawCollectionRunner;
@@ -18,6 +19,7 @@ import com.todayit.place.raw.service.model.RawCollectionResult;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.springframework.boot.DefaultApplicationArguments;
@@ -156,9 +158,10 @@ class TourApiCollectionTargetQueryServiceTest {
     verify(unused, never()).queryForList(anyString(), eq(String.class));
   }
 
-  /** DB에서 생성한 범위가 실제 수동 FULL Runner의 모든 수집 대상에 전달되는지 확인합니다. */
   @Test
+  @DisplayName("수동 전체 수집에 DB에서 생성한 모든 범위를 순서대로 전달한다")
   void generatedTargetsAreUsedByFullRunner() {
+    // given
     TourApiRawCollectionService collection = mock(TourApiRawCollectionService.class);
     TourApiCollectionTargetQueryService targetQuery = service();
     RawCollectionProperties properties = manual(List.of());
@@ -166,13 +169,24 @@ class TourApiCollectionTargetQueryServiceTest {
     for (TourApiCollectionScope scope : scopes) {
       when(collection.collectAll(10, scope)).thenReturn(new RawCollectionResult(1, 1, 0));
     }
+    PlaceJobLock lock = mock(PlaceJobLock.class);
+    when(lock.runIfAvailable(org.mockito.ArgumentMatchers.any()))
+        .thenAnswer(
+            invocation -> {
+              invocation.<Runnable>getArgument(0).run();
+              return true;
+            });
     TourApiRawCollectionRunner runner =
         new TourApiRawCollectionRunner(
             collection,
             properties,
             mock(PlaceNormalizationQueryService.class),
-            new TourApiCollectionPlanService(collection, targetQuery));
+            new TourApiCollectionPlanService(collection, targetQuery),
+            lock);
+    // when
     runner.run(new DefaultApplicationArguments());
+
+    // then
     InOrder order = org.mockito.Mockito.inOrder(collection);
     for (TourApiCollectionScope scope : scopes) {
       order.verify(collection).collectAll(10, scope);

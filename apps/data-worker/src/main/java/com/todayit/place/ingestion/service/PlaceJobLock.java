@@ -5,15 +5,16 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import javax.sql.DataSource;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** DB 트랜잭션을 열지 않는 전용 세션 잠금으로 정기 작업의 중복 실행을 방지합니다. */
+/** DB 트랜잭션을 열지 않는 전용 세션 잠금으로 수동·정기 작업의 중복 실행을 방지합니다. */
 @Service
-@ConditionalOnProperty(name = "todayit.place.schedule.enabled", havingValue = "true")
+@ConditionalOnExpression(
+    "${todayit.place.schedule.enabled:false} or ${todayit.place.collection.enabled:false} or ${todayit.place.upsert.run-enabled:false}")
 public class PlaceJobLock {
 
   private static final long LOCK_KEY = 748614921L;
@@ -27,7 +28,7 @@ public class PlaceJobLock {
   }
 
   /**
-   * 같은 잠금을 사용하는 정기 작업이 실행 중이면 기다리지 않고 건너뜁니다. 작업이 끝나면 잠금을 해제하고, 해제에 실패하면 연결을 폐기합니다.
+   * 같은 잠금을 사용하는 장소 작업이 실행 중이면 기다리지 않고 건너뜁니다. 작업이 끝나면 잠금을 해제하고, 해제에 실패하면 연결을 폐기합니다.
    *
    * @param task 잠금 획득 시 수행할 작업
    * @return 잠금을 획득해 작업이 반환되면 true, 잠금을 획득하지 못하면 false
@@ -67,7 +68,7 @@ public class PlaceJobLock {
         }
       }
     } catch (SQLException exception) {
-      throw new DataAccessResourceFailureException("정기 작업 DB 잠금을 처리할 수 없습니다.", exception);
+      throw new DataAccessResourceFailureException("장소 작업 DB 잠금을 처리할 수 없습니다.", exception);
     }
   }
 

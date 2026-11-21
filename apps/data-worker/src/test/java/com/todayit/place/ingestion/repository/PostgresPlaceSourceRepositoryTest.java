@@ -2,17 +2,36 @@ package com.todayit.place.ingestion.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.todayit.dataworker.DataWorkerApplication;
+import com.todayit.place.client.external.PlaceDataSource;
+import com.todayit.place.client.external.PlaceDataSource.SourceComponent;
+import com.todayit.place.client.external.PlaceDataSource.SourceComponentRequest;
+import com.todayit.place.client.external.PlaceDataSource.SourceItem;
+import com.todayit.place.client.external.PlaceDataSource.SourceKey;
+import com.todayit.place.client.external.PlaceDataSource.SourcePage;
+import com.todayit.place.client.external.PlaceDataSourceRegistry;
 import com.todayit.place.client.external.PlaceSourceException.Reason;
+import com.todayit.place.ingestion.config.PlaceUpsertProperties;
+import com.todayit.place.ingestion.config.PlaceUpsertRunner;
 import com.todayit.place.ingestion.service.DatabasePlaceRegionQueryService;
 import com.todayit.place.ingestion.service.PlaceIngestionService;
+import com.todayit.place.ingestion.service.PlaceJobLock;
 import com.todayit.place.ingestion.service.PlaceRegionQueryService;
 import com.todayit.place.ingestion.service.PlaceUpsertCommandService;
 import com.todayit.place.ingestion.service.model.PlaceIngestionResult;
 import com.todayit.place.ingestion.service.model.PlaceUpsertResult;
+import com.todayit.place.raw.config.NationwideCollectionProperties;
+import com.todayit.place.raw.config.RawCollectionProperties;
+import com.todayit.place.raw.config.TourApiRawCollectionRunner;
 import com.todayit.place.raw.service.ExternalPlaceRawCommandService;
+import com.todayit.place.raw.service.PlaceNormalizationQueryService;
+import com.todayit.place.raw.service.TourApiCollectionPlanService;
+import com.todayit.place.raw.service.TourApiCollectionTargetQueryService;
+import com.todayit.place.raw.service.TourApiRawCollectionService;
 import com.todayit.place.raw.service.model.PlaceNormalizationResult;
 import com.todayit.place.raw.service.model.PlaceNormalizationResult.Status;
 import com.todayit.place.service.model.NormalizedPlace;
@@ -30,10 +49,12 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -66,11 +87,15 @@ class PostgresPlaceSourceRepositoryTest {
   static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
 
   @MockitoBean private PlaceRegionQueryService regions;
+  @MockitoBean private PlaceDataSourceRegistry sources;
   @Autowired private PlaceUpsertCommandService service;
   @Autowired private PlaceSourceRepository repository;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private PlaceIngestionService ingestionService;
   @Autowired private ExternalPlaceRawCommandService rawStore;
+  @Autowired private PlaceNormalizationQueryService normalization;
+  @Autowired private TourApiRawCollectionService collection;
+  @Autowired private DataSource dataSource;
   @Autowired private PlatformTransactionManager transactionManager;
 
   @Autowired
@@ -137,6 +162,83 @@ class PostgresPlaceSourceRepositoryTest {
                 result.placeId()))
         .containsExactly("https://example.com/candidate.jpg");
     assertThat(count("external_place_raw")).isZero();
+  }
+
+  @Test
+  @DisplayName("수동 표본 수집과 미리보기 후 재적재해도 장소 ID와 이미지가 유지된다")
+  void manualSamplePreviewAndIngestionPreservePlaceAndImageOnRerun() {
+    // given
+    PlaceDataSource source = mock(PlaceDataSource.class);
+    when(sources.get(new SourceKey("TOUR_API", "kor-service2"))).thenReturn(source);
+    Instant collectedAt = Instant.parse("2026-10-25T00:00:00Z");
+    String list =
+        """
+        {"contentid":"001","contenttypeid":"12","lclsSystm3":"VE030100","title":"공원",
+         "addr1":"서울","mapy":"37.5","mapx":"127.1","lDongRegnCd":"11","lDongSignguCd":"110"}
+        """;
+    when(source.fetchPage(any()))
+        .thenReturn(new SourcePage(List.of(new SourceItem("001", list)), "", 1, collectedAt));
+    when(source.fetchComponent(any()))
+        .thenAnswer(
+            invocation -> {
+              SourceComponentRequest request = invocation.getArgument(0);
+              String payload =
+                  switch (request.component()) {
+                    case BASIC -> "[{\"contentid\":\"001\",\"title\":\"공원\"}]";
+                    case INTRODUCTION -> "[{\"contentid\":\"001\"}]";
+                    case IMAGES ->
+                        "[{\"contentid\":\"001\",\"originimgurl\":\"https://example.com/park.jpg\"}]";
+                  };
+              return new SourceComponent("001", request.component(), payload, collectedAt);
+            });
+    PlaceJobLock lock = new PlaceJobLock(dataSource);
+    TourApiCollectionPlanService plan =
+        new TourApiCollectionPlanService(
+            collection,
+            new TourApiCollectionTargetQueryService(
+                jdbc, new NationwideCollectionProperties(false, List.of())));
+    var args = new DefaultApplicationArguments();
+    TourApiRawCollectionRunner sample =
+        new TourApiRawCollectionRunner(
+            collection,
+            new RawCollectionProperties(
+                true, 3, RawCollectionProperties.Mode.SAMPLE, "11", "", "12", List.of()),
+            normalization,
+            plan,
+            lock);
+    TourApiRawCollectionRunner preview =
+        new TourApiRawCollectionRunner(
+            collection,
+            new RawCollectionProperties(
+                true, 3, RawCollectionProperties.Mode.NORMALIZE, "11", "", "12", List.of()),
+            normalization,
+            plan,
+            lock);
+    PlaceUpsertRunner upsert =
+        new PlaceUpsertRunner(
+            ingestionService,
+            new PlaceUpsertProperties(true, true, 3, PlaceUpsertProperties.Mode.SAMPLE),
+            lock,
+            false);
+
+    // when
+    sample.run(args);
+    preview.run(args);
+    String collectionStatus =
+        jdbc.queryForObject("SELECT status FROM external_place_raw", String.class);
+    List<Integer> placeIdsAfterPreview =
+        jdbc.queryForList("SELECT place_id FROM place", Integer.class);
+    upsert.run(args);
+    Integer placeId = jdbc.queryForObject("SELECT place_id FROM place_source", Integer.class);
+    upsert.run(args);
+
+    // then
+    assertThat(collectionStatus).isEqualTo("SUCCESS");
+    assertThat(placeIdsAfterPreview).isEmpty();
+    assertThat(jdbc.queryForList("SELECT place_id FROM place", Integer.class))
+        .containsExactly(placeId);
+    assertThat(jdbc.queryForList("SELECT image_url FROM place_image", String.class))
+        .containsExactly("https://example.com/park.jpg");
   }
 
   /* 편의 시설 저장 */

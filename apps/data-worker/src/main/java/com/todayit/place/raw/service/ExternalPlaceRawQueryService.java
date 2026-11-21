@@ -23,7 +23,7 @@ public class ExternalPlaceRawQueryService {
   }
 
   /**
-   * 해당 공급원의 FAILED 원본 중 PK가 작은 첫 묶음을 조회합니다. 처리 위치를 보관하지 않아 실패가 유지된 원본은 다음 실행에서도 선택될 수 있습니다.
+   * 해당 공급원의 FAILED 원본 중 마지막 갱신이 오래된 첫 묶음을 조회합니다. 재실패한 원본은 갱신 시각이 바뀌어 뒤로 이동합니다.
    *
    * @param provider 공급원 코드
    * @param limit 최대 조회 건수, 1~10
@@ -35,9 +35,7 @@ public class ExternalPlaceRawQueryService {
     if (limit < 1 || limit > 10) {
       throw new IllegalArgumentException("재수집 크기는 1~10이어야 합니다.");
     }
-    return repository
-        .findByProviderAndStatusOrderByIdAsc(provider, "FAILED", PageRequest.of(0, limit))
-        .stream()
+    return repository.findOldestFailed(provider, PageRequest.of(0, limit)).stream()
         .map(raw -> new RawRetryTarget(raw.getSourceId(), raw.getPayload()))
         .toList();
   }

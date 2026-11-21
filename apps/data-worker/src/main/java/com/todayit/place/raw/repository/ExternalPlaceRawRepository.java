@@ -23,7 +23,7 @@ public interface ExternalPlaceRawRepository extends JpaRepository<ExternalPlaceR
   Optional<ExternalPlaceRaw> findByProviderAndSourceId(String provider, String sourceId);
 
   /**
-   * 실행 시작 시 재수집할 원본을 PK 순서로 제한 조회합니다. 상태 변경 중 offset 순회는 하지 않습니다.
+   * 공급원과 상태가 같은 원본의 첫 묶음을 PK 순서로 조회합니다.
    *
    * @param provider 공급원 코드
    * @param status 수집 상태
@@ -32,6 +32,17 @@ public interface ExternalPlaceRawRepository extends JpaRepository<ExternalPlaceR
    */
   List<ExternalPlaceRaw> findByProviderAndStatusOrderByIdAsc(
       String provider, String status, Pageable pageable);
+
+  /**
+   * 실패 원본을 마지막 갱신이 오래된 순으로 조회합니다. 갱신 시각이 같으면 PK를 사용합니다.
+   *
+   * @param provider 공급원 코드
+   * @param pageable 첫 페이지와 최대 조회 건수
+   * @return 재수집 대상 원본
+   */
+  @Query(
+      "select raw from ExternalPlaceRaw raw where raw.provider = :provider and raw.status = 'FAILED' order by raw.updatedAt, raw.id")
+  List<ExternalPlaceRaw> findOldestFailed(@Param("provider") String provider, Pageable pageable);
 
   /**
    * 조회 시점의 성공 원본 최대 PK를 반환합니다. 전체 적재 호출자가 이 값을 실행 범위의 상한으로 사용합니다.

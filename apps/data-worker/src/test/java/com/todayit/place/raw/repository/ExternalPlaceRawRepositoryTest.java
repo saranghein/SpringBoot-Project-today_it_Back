@@ -39,6 +39,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -248,9 +249,10 @@ class ExternalPlaceRawRepositoryTest {
         .isEqualTo("SUCCESS");
   }
 
-  /** TourAPI 실패 원본만 PK 순서와 건수 제한에 맞춰 조회하는지 검증합니다. */
   @Test
-  void selectsOnlyTourApiFailedRowsInPrimaryKeyOrderWithLimit() {
+  @DisplayName("갱신 시각이 같은 TourAPI 실패 원본은 PK 순서로 제한 조회한다")
+  void selectsOnlyTourApiFailedRowsAndBreaksTimestampTiesByPrimaryKey() {
+    // given
     service.saveFailure("TOUR_API", "002", listPayload("002"), Reason.TRANSIENT);
     service.saveFailure("TOUR_API", "001", listPayload("001"), Reason.TRANSIENT);
     service.saveSuccess("TOUR_API", "success", PAYLOAD, FIRST);
@@ -260,12 +262,36 @@ class ExternalPlaceRawRepositoryTest {
         "TOUR_API",
         "pending",
         "PENDING");
+    jdbc.update("UPDATE external_place_raw SET updated_at = CURRENT_TIMESTAMP");
 
+    // when
     List<RawRetryTarget> first = queryService.findFailed("TOUR_API", 1);
     List<RawRetryTarget> all = queryService.findFailed("TOUR_API", 10);
 
+    // then
     assertThat(first).extracting(target -> target.sourceId()).containsExactly("002");
     assertThat(all).extracting(target -> target.sourceId()).containsExactly("002", "001");
+  }
+
+  @Test
+  @DisplayName("재수집에 다시 실패하면 다음 실행에서 다른 실패 원본을 먼저 선택한다")
+  void repeatedFailureDoesNotBlockTheNextCandidate() {
+    // given
+    service.saveFailure("TOUR_API", "001", listPayload("001"), Reason.TRANSIENT);
+    service.saveFailure("TOUR_API", "002", listPayload("002"), Reason.TRANSIENT);
+    jdbc.update("UPDATE external_place_raw SET updated_at = CURRENT_TIMESTAMP - INTERVAL '1 day'");
+    PlaceDataSource source = mock(PlaceDataSource.class);
+    when(registry.get(new SourceKey("TOUR_API", "kor-service2"))).thenReturn(source);
+    when(source.fetchComponent(any())).thenThrow(new PlaceSourceException(Reason.TRANSIENT));
+
+    // when
+    RawCollectionResult retry = collectionService.retryFailed(1);
+
+    // then
+    assertThat(retry.failed()).isEqualTo(1);
+    assertThat(queryService.findFailed("TOUR_API", 1))
+        .extracting(RawRetryTarget::sourceId)
+        .containsExactly("002");
   }
 
   /** 재수집이 원본 식별자와 다른 실패 행을 보존하며 대상만 복구하는지 검증합니다. */

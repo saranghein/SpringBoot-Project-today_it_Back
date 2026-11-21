@@ -1,20 +1,36 @@
 package com.todayit.place.ingestion.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.todayit.place.ingestion.service.PlaceIngestionService;
+import com.todayit.place.ingestion.service.PlaceJobLock;
 import com.todayit.place.ingestion.service.model.PlaceIngestionResult;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 /** 적재 실행 스위치와 동시 실행 차단 및 종료 결과를 검증합니다. */
 class PlaceUpsertRunnerTest {
+
+  private final PlaceJobLock lock = mock(PlaceJobLock.class);
+
+  @BeforeEach
+  void acquireLock() {
+    when(lock.runIfAvailable(any()))
+        .thenAnswer(
+            invocation -> {
+              invocation.<Runnable>getArgument(0).run();
+              return true;
+            });
+  }
 
   /** 명시적 실행 스위치 없이 적재 Runner가 등록되지 않는지 검증합니다. */
   @Test
@@ -25,74 +41,105 @@ class PlaceUpsertRunnerTest {
         .run(context -> assertThat(context).doesNotHaveBean(PlaceUpsertRunner.class));
   }
 
-  /** 적재 설정의 기본값이 바인딩되며 Bean 생성만으로 저장하지 않는지 검증합니다. */
   @Test
+  @DisplayName("두 적재 플래그가 켜지면 설정을 바인딩하고 초기화 중에는 저장하지 않는다")
   void bothFlagsBindDefaultsButBeanCreationDoesNotWrite() {
+    // given
     PlaceIngestionService service = mock(PlaceIngestionService.class);
-    new ApplicationContextRunner()
-        .withUserConfiguration(PlaceUpsertRunner.class)
-        .withBean(PlaceIngestionService.class, () -> service)
-        .withPropertyValues(
-            "todayit.place.upsert.enabled=true", "todayit.place.upsert.run-enabled=true")
-        .run(
-            context -> {
-              assertThat(context).hasSingleBean(PlaceUpsertRunner.class);
-              PlaceUpsertProperties properties = context.getBean(PlaceUpsertProperties.class);
-              assertThat(properties.enabled()).isTrue();
-              assertThat(properties.runEnabled()).isTrue();
-              assertThat(properties.limit()).isEqualTo(10);
-              assertThat(properties.mode()).isEqualTo(PlaceUpsertProperties.Mode.SAMPLE);
-              verifyNoInteractions(service);
-            });
+    ApplicationContextRunner contextRunner =
+        new ApplicationContextRunner()
+            .withUserConfiguration(PlaceUpsertRunner.class)
+            .withBean(PlaceIngestionService.class, () -> service)
+            .withBean(PlaceJobLock.class, () -> lock)
+            .withPropertyValues(
+                "todayit.place.upsert.enabled=true", "todayit.place.upsert.run-enabled=true");
+
+    // when
+    contextRunner.run(
+        context -> {
+          // then
+          assertThat(context).hasSingleBean(PlaceUpsertRunner.class);
+          PlaceUpsertProperties properties = context.getBean(PlaceUpsertProperties.class);
+          assertThat(properties.enabled()).isTrue();
+          assertThat(properties.runEnabled()).isTrue();
+          assertThat(properties.limit()).isEqualTo(10);
+          assertThat(properties.mode()).isEqualTo(PlaceUpsertProperties.Mode.SAMPLE);
+          verifyNoInteractions(service);
+        });
   }
 
-  /** 저장 기능 없이 실행 스위치만 켜면 실행 전에 시작이 실패하는지 검증합니다. */
   @Test
+  @DisplayName("저장 기능 없이 적재 실행만 켜면 시작이 실패한다")
   void runSwitchWithoutWriteFeatureFailsBeforeExecution() {
+    // given
     PlaceIngestionService service = mock(PlaceIngestionService.class);
-    new ApplicationContextRunner()
-        .withUserConfiguration(PlaceUpsertRunner.class)
-        .withBean(PlaceIngestionService.class, () -> service)
-        .withPropertyValues("todayit.place.upsert.run-enabled=true")
-        .run(context -> assertThat(context).hasFailed());
-    verifyNoInteractions(service);
+    ApplicationContextRunner contextRunner =
+        new ApplicationContextRunner()
+            .withUserConfiguration(PlaceUpsertRunner.class)
+            .withBean(PlaceIngestionService.class, () -> service)
+            .withBean(PlaceJobLock.class, () -> lock)
+            .withPropertyValues("todayit.place.upsert.run-enabled=true");
+
+    // when
+    contextRunner.run(
+        context -> {
+          // then
+          assertThat(context).hasFailed();
+          verifyNoInteractions(service);
+        });
   }
 
-  /** 수집과 적재 Runner의 동시 활성화를 컨텍스트 초기화 단계에서 거부하는지 검증합니다. */
   @Test
+  @DisplayName("수동 수집과 적재를 함께 켜면 시작이 실패한다")
   void rejectsSimultaneouslyEnabledRawRunnerDuringContextInitialization() {
+    // given
     PlaceIngestionService service = mock(PlaceIngestionService.class);
-    new ApplicationContextRunner()
-        .withUserConfiguration(PlaceUpsertRunner.class)
-        .withBean(PlaceIngestionService.class, () -> service)
-        .withPropertyValues(
-            "todayit.place.upsert.enabled=true",
-            "todayit.place.upsert.run-enabled=true",
-            "todayit.place.collection.enabled=true")
-        .run(context -> assertThat(context).hasFailed());
-    verifyNoInteractions(service);
+    ApplicationContextRunner contextRunner =
+        new ApplicationContextRunner()
+            .withUserConfiguration(PlaceUpsertRunner.class)
+            .withBean(PlaceIngestionService.class, () -> service)
+            .withBean(PlaceJobLock.class, () -> lock)
+            .withPropertyValues(
+                "todayit.place.upsert.enabled=true",
+                "todayit.place.upsert.run-enabled=true",
+                "todayit.place.collection.enabled=true");
+
+    // when
+    contextRunner.run(
+        context -> {
+          // then
+          assertThat(context).hasFailed();
+          verifyNoInteractions(service);
+        });
   }
 
-  /** Runner 호출 시에만 적재하고 일부 저장 실패는 실행 실패로 보고하는지 검증합니다. */
   @Test
+  @DisplayName("표본 적재에서 일부 저장이 실패하면 실행 실패로 보고한다")
   void writesOnlyWhenRunnerIsInvokedAndFailsAfterPartialStorageFailure() {
+    // given
     PlaceIngestionService service = mock(PlaceIngestionService.class);
     when(service.ingestTourApi(10)).thenReturn(new PlaceIngestionResult(2, 1, 0, 0, 0, 1));
     PlaceUpsertRunner runner =
         new PlaceUpsertRunner(
             service,
             new PlaceUpsertProperties(true, true, 10, PlaceUpsertProperties.Mode.SAMPLE),
+            lock,
             false);
 
-    assertThatThrownBy(() -> runner.run(new DefaultApplicationArguments()))
+    // when
+    Throwable failure = catchThrowable(() -> runner.run(new DefaultApplicationArguments()));
+
+    // then
+    assertThat(failure)
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("stored=1, failed=1");
     verify(service).ingestTourApi(10);
   }
 
-  /** 적재 대상이 없거나 보류 대상뿐이면 정상 종료하는지 검증합니다. */
   @Test
+  @DisplayName("적재 대상이 없거나 보류 대상뿐이면 정상 종료한다")
   void noCandidatesOrOnlyDeferredRowsCompletesNormally() {
+    // given
     PlaceIngestionService service = mock(PlaceIngestionService.class);
     when(service.ingestTourApi(10))
         .thenReturn(new PlaceIngestionResult(0, 0, 0, 0, 0, 0))
@@ -101,53 +148,96 @@ class PlaceUpsertRunnerTest {
         new PlaceUpsertRunner(
             service,
             new PlaceUpsertProperties(true, true, 10, PlaceUpsertProperties.Mode.SAMPLE),
+            lock,
             false);
 
-    runner.run(new DefaultApplicationArguments());
-    runner.run(new DefaultApplicationArguments());
+    // when
+    Throwable failure =
+        catchThrowable(
+            () -> {
+              runner.run(new DefaultApplicationArguments());
+              runner.run(new DefaultApplicationArguments());
+            });
+
+    // then
+    assertThat(failure).isNull();
   }
 
-  /** FULL로 전체 순회를 선택하고 일부 실패가 있으면 실행을 실패시키는지 확인합니다. */
   @Test
+  @DisplayName("다른 장소 작업이 잠금을 잡고 있으면 수동 적재를 생략한다")
+  void skipsManualIngestionWhenJobLockIsHeld() {
+    // given
+    PlaceIngestionService service = mock(PlaceIngestionService.class);
+    org.mockito.Mockito.doReturn(false).when(lock).runIfAvailable(any());
+    PlaceUpsertRunner runner =
+        new PlaceUpsertRunner(
+            service,
+            new PlaceUpsertProperties(true, true, 10, PlaceUpsertProperties.Mode.SAMPLE),
+            lock,
+            false);
+
+    // when
+    runner.run(new DefaultApplicationArguments());
+
+    // then
+    verify(lock).runIfAvailable(any());
+    verifyNoInteractions(service);
+  }
+
+  @Test
+  @DisplayName("전체 적재는 전체 순회 후 일부 저장 실패를 보고한다")
   void fullModeBindsAndReportsPartialFailureAfterCompleteTraversal() {
+    // given
     PlaceIngestionService service = mock(PlaceIngestionService.class);
     when(service.ingestAllTourApi(2)).thenReturn(new PlaceIngestionResult(20, 18, 0, 1, 0, 1));
-    new ApplicationContextRunner()
-        .withUserConfiguration(PlaceUpsertRunner.class)
-        .withBean(PlaceIngestionService.class, () -> service)
-        .withPropertyValues(
-            "todayit.place.upsert.enabled=true",
-            "todayit.place.upsert.run-enabled=true",
-            "todayit.place.upsert.mode=FULL",
-            "todayit.place.upsert.limit=2")
-        .run(
-            context -> {
-              assertThat(context).hasSingleBean(PlaceUpsertRunner.class);
-              assertThatThrownBy(
-                      () ->
-                          context
-                              .getBean(PlaceUpsertRunner.class)
-                              .run(new DefaultApplicationArguments()))
-                  .isInstanceOf(IllegalStateException.class)
-                  .hasMessageContaining("stored=18, failed=1");
-            });
-    verify(service).ingestAllTourApi(2);
-    org.mockito.Mockito.verifyNoMoreInteractions(service);
+    ApplicationContextRunner contextRunner =
+        new ApplicationContextRunner()
+            .withUserConfiguration(PlaceUpsertRunner.class)
+            .withBean(PlaceIngestionService.class, () -> service)
+            .withBean(PlaceJobLock.class, () -> lock)
+            .withPropertyValues(
+                "todayit.place.upsert.enabled=true",
+                "todayit.place.upsert.run-enabled=true",
+                "todayit.place.upsert.mode=FULL",
+                "todayit.place.upsert.limit=2");
+
+    // when
+    contextRunner.run(
+        context -> {
+          Throwable failure =
+              catchThrowable(
+                  () ->
+                      context
+                          .getBean(PlaceUpsertRunner.class)
+                          .run(new DefaultApplicationArguments()));
+
+          // then
+          assertThat(context).hasSingleBean(PlaceUpsertRunner.class);
+          assertThat(failure)
+              .isInstanceOf(IllegalStateException.class)
+              .hasMessageContaining("stored=18, failed=1");
+          verify(service).ingestAllTourApi(2);
+          org.mockito.Mockito.verifyNoMoreInteractions(service);
+        });
   }
 
-  /** 실패 재처리 모드가 전체 적재 대신 실패 목록을 사용하며 대상이 없으면 정상 종료하는지 확인합니다. */
   @Test
+  @DisplayName("실패 재적재는 실패 목록만 확인하며 대상이 없으면 정상 종료한다")
   void retryModeUsesPendingFailuresOnlyAndEmptySetIsNormal() {
+    // given
     PlaceIngestionService service = mock(PlaceIngestionService.class);
     when(service.retryFailedTourApi(10)).thenReturn(new PlaceIngestionResult(0, 0, 0, 0, 0, 0));
     PlaceUpsertRunner runner =
         new PlaceUpsertRunner(
             service,
             new PlaceUpsertProperties(true, true, 10, PlaceUpsertProperties.Mode.RETRY_FAILED),
+            lock,
             false);
 
+    // when
     runner.run(new DefaultApplicationArguments());
 
+    // then
     verify(service).retryFailedTourApi(10);
     org.mockito.Mockito.verifyNoMoreInteractions(service);
   }

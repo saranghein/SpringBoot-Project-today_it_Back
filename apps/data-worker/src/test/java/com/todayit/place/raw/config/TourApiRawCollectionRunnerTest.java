@@ -2,10 +2,13 @@ package com.todayit.place.raw.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.todayit.place.ingestion.service.PlaceJobLock;
 import com.todayit.place.raw.config.RawCollectionProperties.Mode;
 import com.todayit.place.raw.config.RawCollectionProperties.Target;
 import com.todayit.place.raw.service.PlaceNormalizationQueryService;
@@ -15,6 +18,8 @@ import com.todayit.place.raw.service.TourApiRawCollectionService;
 import com.todayit.place.raw.service.command.TourApiCollectionScope;
 import com.todayit.place.raw.service.model.RawCollectionResult;
 import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.springframework.boot.DefaultApplicationArguments;
@@ -23,6 +28,18 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /** 수집·재수집·정제 실행 모드와 명시적 실행 조건을 검증합니다. */
 class TourApiRawCollectionRunnerTest {
+
+  private final PlaceJobLock lock = mock(PlaceJobLock.class);
+
+  @BeforeEach
+  void acquireLock() {
+    when(lock.runIfAvailable(any()))
+        .thenAnswer(
+            invocation -> {
+              invocation.<Runnable>getArgument(0).run();
+              return true;
+            });
+  }
 
   /**
    * DB를 조회하지 않는 기존 수동 범위 해석기를 만듭니다.
@@ -42,29 +59,37 @@ class TourApiRawCollectionRunnerTest {
         .run(context -> assertThat(context).doesNotHaveBean(TourApiRawCollectionRunner.class));
   }
 
-  /** 기본 수집 건수를 바인딩하고 Bean 생성 단계에서는 조회를 시작하지 않는지 검증합니다. */
   @Test
+  @DisplayName("수집 기본값을 바인딩하고 초기화 중에는 수집하지 않는다")
   void enabledRunnerBindsDefaultLimitWithoutStartingCollectionOnBeanCreation() {
-    new ApplicationContextRunner()
-        .withUserConfiguration(TourApiRawCollectionRunner.class, TourApiCollectionPlanService.class)
-        .withBean(TourApiRawCollectionService.class, () -> mock(TourApiRawCollectionService.class))
-        .withBean(
-            TourApiCollectionTargetQueryService.class,
-            () -> mock(TourApiCollectionTargetQueryService.class))
-        .withBean(
-            PlaceNormalizationQueryService.class, () -> mock(PlaceNormalizationQueryService.class))
-        .withPropertyValues("todayit.place.collection.enabled=true")
-        .run(
-            context -> {
-              assertThat(context).hasSingleBean(TourApiRawCollectionRunner.class);
-              assertThat(context.getBean(RawCollectionProperties.class).limit()).isEqualTo(10);
-              assertThat(context.getBean(RawCollectionProperties.class).toScope())
-                  .isEqualTo(TourApiCollectionScope.seoulAttractions());
-              assertThat(context.getBean(RawCollectionProperties.class).mode())
-                  .isEqualTo(Mode.SAMPLE);
-              org.mockito.Mockito.verifyNoInteractions(
-                  context.getBean(TourApiRawCollectionService.class));
-            });
+    // given
+    ApplicationContextRunner contextRunner =
+        new ApplicationContextRunner()
+            .withUserConfiguration(
+                TourApiRawCollectionRunner.class, TourApiCollectionPlanService.class)
+            .withBean(
+                TourApiRawCollectionService.class, () -> mock(TourApiRawCollectionService.class))
+            .withBean(PlaceJobLock.class, () -> lock)
+            .withBean(
+                TourApiCollectionTargetQueryService.class,
+                () -> mock(TourApiCollectionTargetQueryService.class))
+            .withBean(
+                PlaceNormalizationQueryService.class,
+                () -> mock(PlaceNormalizationQueryService.class))
+            .withPropertyValues("todayit.place.collection.enabled=true");
+
+    // when
+    contextRunner.run(
+        context -> {
+          // then
+          assertThat(context).hasSingleBean(TourApiRawCollectionRunner.class);
+          assertThat(context.getBean(RawCollectionProperties.class).limit()).isEqualTo(10);
+          assertThat(context.getBean(RawCollectionProperties.class).toScope())
+              .isEqualTo(TourApiCollectionScope.seoulAttractions());
+          assertThat(context.getBean(RawCollectionProperties.class).mode()).isEqualTo(Mode.SAMPLE);
+          org.mockito.Mockito.verifyNoInteractions(
+              context.getBean(TourApiRawCollectionService.class));
+        });
   }
 
   /** 일부 원본 수집 실패가 있으면 명시적 실행도 실패하는지 검증합니다. */
@@ -118,26 +143,38 @@ class TourApiRawCollectionRunnerTest {
         .hasMessageContaining("failed=1");
   }
 
-  /** 명시한 재수집 모드가 설정에 바인딩되는지 검증합니다. */
   @Test
+  @DisplayName("명시한 재수집 모드를 설정에서 읽는다")
   void retryModeBindsFromExplicitConfiguration() {
-    new ApplicationContextRunner()
-        .withUserConfiguration(TourApiRawCollectionRunner.class, TourApiCollectionPlanService.class)
-        .withBean(TourApiCollectionTargetQueryService.class, this::manualTargets)
-        .withBean(TourApiRawCollectionService.class, () -> mock(TourApiRawCollectionService.class))
-        .withBean(
-            PlaceNormalizationQueryService.class, () -> mock(PlaceNormalizationQueryService.class))
-        .withPropertyValues(
-            "todayit.place.collection.enabled=true", "todayit.place.collection.mode=RETRY_FAILED")
-        .run(
-            context ->
-                assertThat(context.getBean(RawCollectionProperties.class).mode())
-                    .isEqualTo(Mode.RETRY_FAILED));
+    // given
+    ApplicationContextRunner contextRunner =
+        new ApplicationContextRunner()
+            .withUserConfiguration(
+                TourApiRawCollectionRunner.class, TourApiCollectionPlanService.class)
+            .withBean(PlaceJobLock.class, () -> lock)
+            .withBean(TourApiCollectionTargetQueryService.class, this::manualTargets)
+            .withBean(
+                TourApiRawCollectionService.class, () -> mock(TourApiRawCollectionService.class))
+            .withBean(
+                PlaceNormalizationQueryService.class,
+                () -> mock(PlaceNormalizationQueryService.class))
+            .withPropertyValues(
+                "todayit.place.collection.enabled=true",
+                "todayit.place.collection.mode=RETRY_FAILED");
+
+    // when
+    contextRunner.run(
+        context -> {
+          // then
+          assertThat(context.getBean(RawCollectionProperties.class).mode())
+              .isEqualTo(Mode.RETRY_FAILED);
+        });
   }
 
-  /** 정제 모드에서 저장 없이 미리보기만 호출하는지 검증합니다. */
   @Test
+  @DisplayName("정제 미리보기는 잠금 없이 읽기 전용으로 실행한다")
   void normalizationModeOnlyCallsReadOnlyPreview() {
+    // given
     TourApiRawCollectionService collection = mock(TourApiRawCollectionService.class);
     PlaceNormalizationQueryService normalization = mock(PlaceNormalizationQueryService.class);
     TourApiRawCollectionRunner runner =
@@ -145,12 +182,31 @@ class TourApiRawCollectionRunnerTest {
             collection,
             new RawCollectionProperties(true, 10, Mode.NORMALIZE, "11", "", "12", List.of()),
             normalization,
-            new TourApiCollectionPlanService(collection, manualTargets()));
+            new TourApiCollectionPlanService(collection, manualTargets()),
+            lock);
 
+    // when
     runner.run(new DefaultApplicationArguments());
 
+    // then
     org.mockito.Mockito.verify(normalization).previewTourApi(10);
-    org.mockito.Mockito.verifyNoInteractions(collection);
+    org.mockito.Mockito.verifyNoInteractions(collection, lock);
+  }
+
+  @Test
+  @DisplayName("다른 장소 작업이 잠금을 잡고 있으면 수동 수집을 생략한다")
+  void skipsManualCollectionWhenJobLockIsHeld() {
+    // given
+    TourApiRawCollectionService service = mock(TourApiRawCollectionService.class);
+    org.mockito.Mockito.doReturn(false).when(lock).runIfAvailable(any());
+    TourApiRawCollectionRunner runner = runner(service, Mode.SAMPLE);
+
+    // when
+    runner.run(new DefaultApplicationArguments());
+
+    // then
+    verify(lock).runIfAvailable(any());
+    org.mockito.Mockito.verifyNoInteractions(service);
   }
 
   /**
@@ -165,7 +221,8 @@ class TourApiRawCollectionRunnerTest {
         service,
         new RawCollectionProperties(true, 10, mode, "11", "", "12", List.of()),
         mock(PlaceNormalizationQueryService.class),
-        new TourApiCollectionPlanService(service, manualTargets()));
+        new TourApiCollectionPlanService(service, manualTargets()),
+        lock);
   }
 
   /** 전체 순회 후 개별 상세 실패가 있으면 최종 실행을 실패시키는지 확인합니다. */
@@ -181,87 +238,111 @@ class TourApiRawCollectionRunnerTest {
     verify(service).collectAll(10, TourApiCollectionScope.seoulAttractions());
   }
 
-  /** 지역·타입 설정을 바인딩하고 FULL 수집에 전달하는지 확인합니다. */
   @Test
+  @DisplayName("설정한 시군구와 관광타입을 전체 수집에 전달한다")
   void bindsDistrictAndTypeAndPassesSelectedScopeToFullCollection() {
+    // given
     TourApiRawCollectionService service = mock(TourApiRawCollectionService.class);
     TourApiCollectionScope scope = new TourApiCollectionScope("26", "110", "39");
     when(service.collectAll(10, scope)).thenReturn(new RawCollectionResult(1, 1, 0));
-    new ApplicationContextRunner()
-        .withUserConfiguration(TourApiRawCollectionRunner.class, TourApiCollectionPlanService.class)
-        .withBean(TourApiRawCollectionService.class, () -> service)
-        .withBean(TourApiCollectionTargetQueryService.class, this::manualTargets)
-        .withBean(
-            PlaceNormalizationQueryService.class, () -> mock(PlaceNormalizationQueryService.class))
-        .withPropertyValues(
-            "todayit.place.collection.enabled=true",
-            "todayit.place.collection.mode=FULL",
-            "todayit.place.collection.sido-code=26",
-            "todayit.place.collection.sigungu-code=110",
-            "todayit.place.collection.content-type-id=39")
-        .run(
-            context ->
-                context
-                    .getBean(TourApiRawCollectionRunner.class)
-                    .run(new DefaultApplicationArguments()));
+    ApplicationContextRunner contextRunner =
+        new ApplicationContextRunner()
+            .withUserConfiguration(
+                TourApiRawCollectionRunner.class, TourApiCollectionPlanService.class)
+            .withBean(TourApiRawCollectionService.class, () -> service)
+            .withBean(PlaceJobLock.class, () -> lock)
+            .withBean(TourApiCollectionTargetQueryService.class, this::manualTargets)
+            .withBean(
+                PlaceNormalizationQueryService.class,
+                () -> mock(PlaceNormalizationQueryService.class))
+            .withPropertyValues(
+                "todayit.place.collection.enabled=true",
+                "todayit.place.collection.mode=FULL",
+                "todayit.place.collection.sido-code=26",
+                "todayit.place.collection.sigungu-code=110",
+                "todayit.place.collection.content-type-id=39");
+
+    // when
+    contextRunner.run(
+        context ->
+            context
+                .getBean(TourApiRawCollectionRunner.class)
+                .run(new DefaultApplicationArguments()));
+
+    // then
     verify(service).collectAll(10, scope);
   }
 
-  /** 잘못된 수집 범위는 외부 조회 전에 거부하는지 확인합니다. */
   @Test
+  @DisplayName("수집 범위가 잘못되면 외부 조회 전에 거부한다")
   void invalidScopeDoesNotStartExternalCollection() {
+    // given
     TourApiRawCollectionService service = mock(TourApiRawCollectionService.class);
     TourApiRawCollectionRunner runner =
         new TourApiRawCollectionRunner(
             service,
             new RawCollectionProperties(true, 10, Mode.SAMPLE, "", "110", "39", List.of()),
             mock(PlaceNormalizationQueryService.class),
-            new TourApiCollectionPlanService(service, manualTargets()));
-    assertThatThrownBy(() -> runner.run(new DefaultApplicationArguments()))
-        .isInstanceOf(IllegalArgumentException.class);
+            new TourApiCollectionPlanService(service, manualTargets()),
+            lock);
+
+    // when
+    Throwable failure = catchThrowable(() -> runner.run(new DefaultApplicationArguments()));
+
+    // then
+    assertThat(failure).isInstanceOf(IllegalArgumentException.class);
     org.mockito.Mockito.verifyNoInteractions(service);
   }
 
-  /** 목록 설정이 기존 단일 설정을 덮어쓰고 지정 순서와 생략 시군구 기본값을 유지하는지 확인합니다. */
   @Test
+  @DisplayName("수집 대상 목록을 설정 순서대로 사용한다")
   void targetListOverridesSingleSettingsAndRunsInConfiguredOrder() {
+    // given
     TourApiRawCollectionService service = mock(TourApiRawCollectionService.class);
     TourApiCollectionScope first = new TourApiCollectionScope("26", "110", "39");
     TourApiCollectionScope second = new TourApiCollectionScope("11", "", "14");
     when(service.collectAll(10, first)).thenReturn(new RawCollectionResult(1, 1, 0));
     when(service.collectAll(10, second)).thenReturn(new RawCollectionResult(2, 2, 0));
-    new ApplicationContextRunner()
-        .withUserConfiguration(TourApiRawCollectionRunner.class, TourApiCollectionPlanService.class)
-        .withBean(TourApiRawCollectionService.class, () -> service)
-        .withBean(TourApiCollectionTargetQueryService.class, this::manualTargets)
-        .withBean(
-            PlaceNormalizationQueryService.class, () -> mock(PlaceNormalizationQueryService.class))
-        .withPropertyValues(
-            "todayit.place.collection.enabled=true",
-            "todayit.place.collection.mode=FULL",
-            "todayit.place.collection.sido-code=invalid",
-            "todayit.place.collection.targets[0].sido-code=26",
-            "todayit.place.collection.targets[0].sigungu-code=110",
-            "todayit.place.collection.targets[0].content-type-id=39",
-            "todayit.place.collection.targets[1].sido-code=11",
-            "todayit.place.collection.targets[1].content-type-id=14")
-        .run(
-            context -> {
-              assertThat(context.getBean(RawCollectionProperties.class).toScopes())
-                  .containsExactly(first, second);
-              context
-                  .getBean(TourApiRawCollectionRunner.class)
-                  .run(new DefaultApplicationArguments());
-            });
-    InOrder order = org.mockito.Mockito.inOrder(service);
-    order.verify(service).collectAll(10, first);
-    order.verify(service).collectAll(10, second);
-    org.mockito.Mockito.verifyNoMoreInteractions(service);
+    ApplicationContextRunner contextRunner =
+        new ApplicationContextRunner()
+            .withUserConfiguration(
+                TourApiRawCollectionRunner.class, TourApiCollectionPlanService.class)
+            .withBean(TourApiRawCollectionService.class, () -> service)
+            .withBean(PlaceJobLock.class, () -> lock)
+            .withBean(TourApiCollectionTargetQueryService.class, this::manualTargets)
+            .withBean(
+                PlaceNormalizationQueryService.class,
+                () -> mock(PlaceNormalizationQueryService.class))
+            .withPropertyValues(
+                "todayit.place.collection.enabled=true",
+                "todayit.place.collection.mode=FULL",
+                "todayit.place.collection.sido-code=invalid",
+                "todayit.place.collection.targets[0].sido-code=26",
+                "todayit.place.collection.targets[0].sigungu-code=110",
+                "todayit.place.collection.targets[0].content-type-id=39",
+                "todayit.place.collection.targets[1].sido-code=11",
+                "todayit.place.collection.targets[1].content-type-id=14");
+
+    // when
+    contextRunner.run(
+        context -> {
+          List<TourApiCollectionScope> scopes =
+              context.getBean(RawCollectionProperties.class).toScopes();
+          context.getBean(TourApiRawCollectionRunner.class).run(new DefaultApplicationArguments());
+
+          // then
+          assertThat(scopes).containsExactly(first, second);
+          InOrder order = org.mockito.Mockito.inOrder(service);
+          order.verify(service).collectAll(10, first);
+          order.verify(service).collectAll(10, second);
+          org.mockito.Mockito.verifyNoMoreInteractions(service);
+        });
   }
 
-  /** 뒤쪽 항목 오류나 중복을 첫 대상의 외부 조회 전에 거부하는지 확인합니다. */
   @Test
+  @DisplayName("잘못된 후속 범위와 중복 범위를 외부 조회 전에 거부한다")
   void invalidLaterTargetAndDuplicateAreRejectedBeforeFirstExternalCall() {
+    // given
     TourApiRawCollectionService service = mock(TourApiRawCollectionService.class);
     Target valid = new RawCollectionProperties.Target("26", "110", "39");
     Target invalid = new RawCollectionProperties.Target("11", "", "invalid");
@@ -273,10 +354,15 @@ class TourApiRawCollectionRunnerTest {
               service,
               properties,
               mock(PlaceNormalizationQueryService.class),
-              new TourApiCollectionPlanService(service, manualTargets()));
-      assertThatThrownBy(() -> runner.run(new DefaultApplicationArguments()))
-          .isInstanceOf(IllegalArgumentException.class);
+              new TourApiCollectionPlanService(service, manualTargets()),
+              lock);
+
+      // when
+      Throwable failure = catchThrowable(() -> runner.run(new DefaultApplicationArguments()));
+
+      // then
+      assertThat(failure).isInstanceOf(IllegalArgumentException.class);
+      org.mockito.Mockito.verifyNoInteractions(service);
     }
-    org.mockito.Mockito.verifyNoInteractions(service);
   }
 }
