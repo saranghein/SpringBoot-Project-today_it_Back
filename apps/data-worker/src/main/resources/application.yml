@@ -24,6 +24,9 @@ todayit:
         service-key: ${TOUR_API_SERVICE_KEY:}
         mobile-app: ${TOUR_API_MOBILE_APP:TodayIt}
         timeout: ${TOUR_API_TIMEOUT:30s}
+        budget:
+          daily-limit: ${TOUR_API_DAILY_BUDGET:1000}
+          zone: ${TOUR_API_BUDGET_ZONE:Asia/Seoul}
       redtable:
         enabled: ${REDTABLE_ENABLED:false}
         service-key: ${REDTABLE_SERVICE_KEY:}
