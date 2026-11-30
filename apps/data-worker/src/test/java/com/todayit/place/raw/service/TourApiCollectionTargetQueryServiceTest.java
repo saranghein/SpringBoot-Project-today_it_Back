@@ -10,6 +10,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.todayit.place.ingestion.batch.PlaceCollectionBatchService;
+import com.todayit.place.ingestion.batch.PlaceCollectionBatchService.Result;
 import com.todayit.place.ingestion.service.PlaceJobLock;
 import com.todayit.place.raw.config.NationwideCollectionProperties;
 import com.todayit.place.raw.config.RawCollectionProperties;
@@ -17,11 +19,11 @@ import com.todayit.place.raw.config.TourApiRawCollectionRunner;
 import com.todayit.place.raw.service.command.TourApiCollectionScope;
 import com.todayit.place.raw.service.model.RawCollectionResult;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.mockito.InOrder;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -166,9 +168,10 @@ class TourApiCollectionTargetQueryServiceTest {
     TourApiCollectionTargetQueryService targetQuery = service();
     RawCollectionProperties properties = manual(List.of());
     List<TourApiCollectionScope> scopes = targetQuery.findScopes(properties);
-    for (TourApiCollectionScope scope : scopes) {
-      when(collection.collectAll(10, scope)).thenReturn(new RawCollectionResult(1, 1, 0));
-    }
+    PlaceCollectionBatchService batch = mock(PlaceCollectionBatchService.class);
+    when(batch.run(scopes, 10, null))
+        .thenReturn(
+            new Result(new RawCollectionResult(scopes.size(), scopes.size(), 0), null, null));
     PlaceJobLock lock = mock(PlaceJobLock.class);
     when(lock.runIfAvailable(org.mockito.ArgumentMatchers.any()))
         .thenAnswer(
@@ -182,16 +185,14 @@ class TourApiCollectionTargetQueryServiceTest {
             properties,
             mock(PlaceNormalizationQueryService.class),
             new TourApiCollectionPlanService(collection, targetQuery),
-            lock);
+            lock,
+            Optional.of(batch));
     // when
     runner.run(new DefaultApplicationArguments());
 
     // then
-    InOrder order = org.mockito.Mockito.inOrder(collection);
-    for (TourApiCollectionScope scope : scopes) {
-      order.verify(collection).collectAll(10, scope);
-    }
-    org.mockito.Mockito.verifyNoMoreInteractions(collection);
+    verify(batch).run(scopes, 10, null);
+    verifyNoInteractions(collection);
   }
 
   /**

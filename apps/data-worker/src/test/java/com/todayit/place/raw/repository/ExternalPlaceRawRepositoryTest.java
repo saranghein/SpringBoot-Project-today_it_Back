@@ -1,9 +1,11 @@
 package com.todayit.place.raw.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -37,12 +39,14 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -96,7 +100,225 @@ class ExternalPlaceRawRepositoryTest {
   /** 각 테스트가 독립적으로 실행되도록 원본 행을 정리합니다. */
   @BeforeEach
   void clearRows() {
+    jdbc.update("DELETE FROM place_collection_target");
+    jdbc.update("DELETE FROM batch_job_instance");
     repository.deleteAllInBatch();
+  }
+
+  @Test
+  @DisplayName("상세 수집 원본과 대상 완료 상태를 함께 저장한다")
+  void commitsRawPlaceAndTargetCompletionTogether() {
+    // given
+    long jobInstanceId = insertJobInstance();
+    service.registerTargets(
+        jobInstanceId, "TOUR_API", List.of(new SourceItem("001", "{\"contentid\":\"001\"}")));
+
+    // when
+    boolean completed = service.completeTarget(jobInstanceId, "TOUR_API", "001", PAYLOAD, FIRST);
+
+    // then
+    assertThat(completed).isTrue();
+    assertThat(targetStatus(jobInstanceId)).isEqualTo("COMPLETED");
+    ExternalPlaceRaw raw = repository.findByProviderAndSourceId("TOUR_API", "001").orElseThrow();
+    assertThat(raw.getStatus()).isEqualTo("SUCCESS");
+    assertThat(raw.getCollectedAt()).isEqualTo(FIRST);
+    assertThat(raw.getPayload()).contains("001");
+  }
+
+  @Test
+  @DisplayName("원본 저장이 실패하면 완료 처리를 롤백해 대기 상태를 유지한다")
+  void rollsBackCompletionWhenRawWriteFails() {
+    // given
+    long jobInstanceId = insertJobInstance();
+    service.registerTargets(
+        jobInstanceId, "TOUR_API", List.of(new SourceItem("001", "{\"contentid\":\"001\"}")));
+
+    // when
+    Throwable failure =
+        catchThrowable(() -> service.completeTarget(jobInstanceId, "TOUR_API", "001", "{", FIRST));
+
+    // then
+    assertThat(failure).isInstanceOf(DataAccessException.class);
+    assertThat(targetStatus(jobInstanceId)).isEqualTo("PENDING");
+    assertThat(repository.findByProviderAndSourceId("TOUR_API", "001")).isEmpty();
+  }
+
+  @Test
+  @DisplayName("같은 작업에서 완료한 대상을 다시 등록하거나 완료해도 원본과 상태를 보존한다")
+  void repeatedTargetProcessingPreservesCompletedData() {
+    // given
+    long jobInstanceId = insertJobInstance();
+    service.registerTargets(
+        jobInstanceId, "TOUR_API", List.of(new SourceItem("001", "{\"contentid\":\"001\"}")));
+    service.completeTarget(jobInstanceId, "TOUR_API", "001", PAYLOAD, FIRST);
+
+    // when
+    service.registerTargets(jobInstanceId, "TOUR_API", List.of(new SourceItem("001", "{}")));
+    boolean completed =
+        service.completeTarget(jobInstanceId, "TOUR_API", "001", "{}", FIRST.plusSeconds(60));
+
+    // then
+    assertThat(completed).isFalse();
+    assertThat(targetStatus(jobInstanceId)).isEqualTo("COMPLETED");
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT list_payload ->> 'contentid' FROM place_collection_target WHERE job_instance_id = ?",
+                String.class,
+                jobInstanceId))
+        .isEqualTo("001");
+    assertThat(
+            repository.findByProviderAndSourceId("TOUR_API", "001").orElseThrow().getCollectedAt())
+        .isEqualTo(FIRST);
+  }
+
+  @Test
+  @DisplayName("호출 제한 뒤 같은 작업의 미완료 대상만 목록 재조회 없이 처리한다")
+  void resumesPendingTargetsWithoutRefetchingCompletedDetails() {
+    // given
+    long jobInstanceId = insertJobInstance();
+    long anotherJob = insertJobInstance();
+    service.registerTargets(anotherJob, "TOUR_API", List.of(targetItem("003")));
+    PlaceDataSource source = mock(PlaceDataSource.class);
+    when(registry.get(new SourceKey("TOUR_API", "kor-service2"))).thenReturn(source);
+    when(source.fetchPage(any()))
+        .thenReturn(
+            new SourcePage(List.of(targetItem("001")), "2", 2, FIRST),
+            new SourcePage(List.of(targetItem("002")), "", 2, FIRST));
+    AtomicBoolean rateLimited = new AtomicBoolean(true);
+    when(source.fetchComponent(any()))
+        .thenAnswer(
+            call -> {
+              SourceComponentRequest request = call.getArgument(0);
+              if (request.sourceId().equals("002") && rateLimited.get()) {
+                throw new PlaceSourceException(Reason.RATE_LIMIT);
+              }
+              return detailResponse(request);
+            });
+
+    // when
+    collectionService.prepareTargets(
+        jobInstanceId, 1, List.of(TourApiCollectionScope.seoulAttractions()));
+    long rawCountAfterListing = repository.count();
+    RawCollectionResult interrupted = collectionService.collectPending(jobInstanceId, 1);
+    List<String> pendingAfterStop = pendingIds(jobInstanceId);
+    boolean interruptedRawExists =
+        repository.findByProviderAndSourceId("TOUR_API", "002").isPresent();
+    rateLimited.set(false);
+    RawCollectionResult resumed = collectionService.collectPending(jobInstanceId, 1);
+
+    // then
+    assertThat(rawCountAfterListing).isZero();
+    assertThat(interrupted).isEqualTo(new RawCollectionResult(2, 1, 1, true));
+    assertThat(pendingAfterStop).containsExactly("002");
+    assertThat(interruptedRawExists).isFalse();
+    assertThat(resumed).isEqualTo(new RawCollectionResult(1, 1, 0));
+    assertThat(pendingIds(jobInstanceId)).isEmpty();
+    assertThat(pendingIds(anotherJob)).containsExactly("003");
+    verify(source, times(2)).fetchPage(any());
+    verify(source, times(Component.values().length))
+        .fetchComponent(
+            org.mockito.ArgumentMatchers.argThat(request -> request.sourceId().equals("001")));
+    assertThat(repository.count()).isEqualTo(2);
+  }
+
+  @Test
+  @DisplayName("개별 상세 조회 실패는 원본에 기록하고 다음 대상을 처리한다")
+  void recordsIndividualFailureAndContinuesWithNextTarget() {
+    // given
+    long jobInstanceId = insertJobInstance();
+    service.registerTargets(
+        jobInstanceId, "TOUR_API", List.of(targetItem("001"), targetItem("002")));
+    PlaceDataSource source = mock(PlaceDataSource.class);
+    when(registry.get(new SourceKey("TOUR_API", "kor-service2"))).thenReturn(source);
+    when(source.fetchComponent(any()))
+        .thenAnswer(
+            call -> {
+              SourceComponentRequest request = call.getArgument(0);
+              if (request.sourceId().equals("001")) {
+                throw new PlaceSourceException(Reason.TRANSIENT);
+              }
+              return detailResponse(request);
+            });
+
+    // when
+    RawCollectionResult collected = collectionService.collectPending(jobInstanceId, 1);
+
+    // then
+    assertThat(collected).isEqualTo(new RawCollectionResult(2, 1, 1));
+    assertThat(pendingIds(jobInstanceId)).isEmpty();
+    assertThat(queryService.findFailed("TOUR_API", 1))
+        .extracting(RawRetryTarget::sourceId)
+        .containsExactly("001");
+    assertThat(
+            jdbc.queryForList(
+                "SELECT status FROM place_collection_target WHERE job_instance_id = ? ORDER BY source_id",
+                String.class,
+                jobInstanceId))
+        .containsExactly("FAILED", "COMPLETED");
+  }
+
+  @Test
+  @DisplayName("중단된 목록 확보를 재시작하면 이전 부분 목록을 새 목록으로 교체한다")
+  void restartsListingWithFreshSnapshotAfterPageFailure() {
+    // given
+    long jobInstanceId = insertJobInstance();
+    List<TourApiCollectionScope> scopes = List.of(TourApiCollectionScope.seoulAttractions());
+    PlaceDataSource source = mock(PlaceDataSource.class);
+    when(registry.get(new SourceKey("TOUR_API", "kor-service2"))).thenReturn(source);
+    when(source.fetchPage(any()))
+        .thenReturn(new SourcePage(List.of(targetItem("001")), "2", 2, FIRST))
+        .thenThrow(new PlaceSourceException(Reason.RATE_LIMIT))
+        .thenReturn(new SourcePage(List.of(targetItem("002")), "", 1, FIRST));
+
+    // when
+    Throwable interrupted =
+        catchThrowable(() -> collectionService.prepareTargets(jobInstanceId, 1, scopes));
+    List<String> partial = pendingIds(jobInstanceId);
+    collectionService.prepareTargets(jobInstanceId, 1, scopes);
+
+    // then
+    assertThat(interrupted).isInstanceOf(PlaceSourceException.class);
+    assertThat(partial).containsExactly("001");
+    assertThat(pendingIds(jobInstanceId)).containsExactly("002");
+    verify(source, never()).fetchComponent(any());
+  }
+
+  private SourceItem targetItem(String id) {
+    return new SourceItem(
+        id, "{\"contentid\":\"%s\",\"title\":\"장소\",\"contenttypeid\":\"12\"}".formatted(id));
+  }
+
+  private SourceComponent detailResponse(SourceComponentRequest request) {
+    String id = request.sourceId();
+    String payload =
+        request.component() == Component.IMAGES
+            ? "[]"
+            : "[{\"contentid\":\"%s\",\"title\":\"장소\"}]".formatted(id);
+    return new SourceComponent(id, request.component(), payload, FIRST);
+  }
+
+  private List<String> pendingIds(long jobInstanceId) {
+    return queryService.findPendingTargets(jobInstanceId, "TOUR_API", 10).stream()
+        .map(SourceItem::sourceId)
+        .toList();
+  }
+
+  private long insertJobInstance() {
+    return jdbc.queryForObject(
+        """
+        INSERT INTO batch_job_instance (job_instance_id, job_name, job_key)
+        VALUES (nextval('batch_job_instance_seq'), 'place-collection', ?)
+        RETURNING job_instance_id
+        """,
+        Long.class,
+        java.util.UUID.randomUUID().toString().replace("-", ""));
+  }
+
+  private String targetStatus(long jobInstanceId) {
+    return jdbc.queryForObject(
+        "SELECT status FROM place_collection_target WHERE job_instance_id = ?",
+        String.class,
+        jobInstanceId);
   }
 
   /** 재수집이 원본 식별자를 유지하며 같은 행만 갱신하는지 검증합니다. */

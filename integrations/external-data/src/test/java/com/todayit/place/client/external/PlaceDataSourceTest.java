@@ -2,6 +2,7 @@ package com.todayit.place.client.external;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import ch.qos.logback.classic.Level;
@@ -32,6 +33,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -91,6 +93,46 @@ class PlaceDataSourceTest {
   @AfterEach
   void stopServer() {
     server.stop(0);
+  }
+
+  @Test
+  @DisplayName("TourAPI 요청 실패도 한 건 차감하고 소진 뒤에는 상세 요청을 전송하지 않는다")
+  void reservesFailedRequestAndBlocksNextHttpCallAfterBudgetExhaustion() {
+    // given
+    status.set(500);
+    AtomicInteger reserved = new AtomicInteger();
+    PlaceSourceHttpClient http =
+        new PlaceSourceHttpClient(
+            WebClient.create(),
+            "http://127.0.0.1:" + server.getAddress().getPort(),
+            TEST_KEY,
+            Duration.ofSeconds(3),
+            () -> {
+              if (!reserved.compareAndSet(0, 1)) {
+                throw new PlaceSourceException(Reason.BUDGET_EXHAUSTED);
+              }
+            });
+    TourApiPlaceDataSource source = new TourApiPlaceDataSource(http, "TodayItTest");
+
+    // when
+    Throwable upstreamFailure =
+        catchThrowable(() -> source.fetchPage(page(Component.BASIC, "", 1, Map.of())));
+    Throwable exhausted =
+        catchThrowable(
+            () ->
+                source.fetchComponent(
+                    new SourceComponentRequest("00012", Component.BASIC, Map.of())));
+
+    // then
+    assertThat(upstreamFailure)
+        .isInstanceOfSatisfying(
+            PlaceSourceException.class,
+            exception -> assertThat(exception.getReason()).isEqualTo(Reason.TRANSIENT));
+    assertThat(exhausted)
+        .isInstanceOfSatisfying(
+            PlaceSourceException.class,
+            exception -> assertThat(exception.getReason()).isEqualTo(Reason.BUDGET_EXHAUSTED));
+    assertThat(calls.get()).isEqualTo(1);
   }
 
   /** TourAPI 원천 필드를 보존하고 Decoding 키를 한 번만 인코딩하는지 검증합니다. */

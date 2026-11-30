@@ -205,7 +205,8 @@ class PostgresPlaceSourceRepositoryTest {
                 true, 3, RawCollectionProperties.Mode.SAMPLE, "11", "", "12", List.of()),
             normalization,
             plan,
-            lock);
+            lock,
+            Optional.empty());
     TourApiRawCollectionRunner preview =
         new TourApiRawCollectionRunner(
             collection,
@@ -213,7 +214,8 @@ class PostgresPlaceSourceRepositoryTest {
                 true, 3, RawCollectionProperties.Mode.NORMALIZE, "11", "", "12", List.of()),
             normalization,
             plan,
-            lock);
+            lock,
+            Optional.empty());
     PlaceUpsertRunner upsert =
         new PlaceUpsertRunner(
             ingestionService,

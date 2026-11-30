@@ -2,35 +2,73 @@ package com.todayit.place.ingestion.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.todayit.dataworker.DataWorkerApplication;
+import com.todayit.place.client.external.PlaceDataSource;
+import com.todayit.place.client.external.PlaceDataSource.Component;
+import com.todayit.place.client.external.PlaceDataSource.SourceComponent;
+import com.todayit.place.client.external.PlaceDataSource.SourceComponentRequest;
+import com.todayit.place.client.external.PlaceDataSource.SourceItem;
+import com.todayit.place.client.external.PlaceDataSource.SourceKey;
+import com.todayit.place.client.external.PlaceDataSource.SourcePage;
+import com.todayit.place.client.external.PlaceDataSourceRegistry;
+import com.todayit.place.client.external.PlaceSourceException;
+import com.todayit.place.client.external.PlaceSourceException.Reason;
+import com.todayit.place.client.external.tourapi.TourApiRequestBudget;
+import com.todayit.place.ingestion.batch.PlaceCollectionBatchService;
 import com.todayit.place.ingestion.service.PlaceScheduledJobService.JobType;
 import com.todayit.place.ingestion.service.model.PlaceIngestionResult;
+import com.todayit.place.raw.config.RawCollectionProperties;
+import com.todayit.place.raw.config.TourApiRawCollectionRunner;
+import com.todayit.place.raw.service.PlaceNormalizationQueryService;
 import com.todayit.place.raw.service.TourApiCollectionPlanService;
+import com.todayit.place.raw.service.TourApiRawCollectionService;
 import com.todayit.place.raw.service.model.RawCollectionResult;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InOrder;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -41,21 +79,35 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 @SpringBootTest(
     classes = DataWorkerApplication.class,
     properties = {
-      "spring.flyway.enabled=true", "spring.flyway.locations=classpath:place-service-migration",
-      "spring.jpa.hibernate.ddl-auto=validate", "todayit.place.schedule.enabled=true",
-      "todayit.place.schedule.collect-cron=0 0 0 1 1 *", "todayit.place.schedule.retry-cron=-",
-      "todayit.place.collection.enabled=false", "todayit.place.upsert.enabled=true",
-      "todayit.place.upsert.run-enabled=false", "todayit.place.sources.tourapi.enabled=true",
-      "todayit.place.sources.redtable.enabled=false", "todayit.place.sources.culture.enabled=false"
+      "spring.flyway.enabled=true",
+      "spring.flyway.locations=classpath:place-service-migration",
+      "spring.jpa.hibernate.ddl-auto=validate",
+      "todayit.place.schedule.enabled=true",
+      "todayit.place.schedule.collect-cron=0 0 0 1 1 *",
+      "todayit.place.schedule.retry-cron=-",
+      "todayit.place.collection.enabled=false",
+      "todayit.place.upsert.enabled=true",
+      "todayit.place.upsert.run-enabled=false",
+      "todayit.place.sources.tourapi.enabled=true",
+      "todayit.place.sources.redtable.enabled=false",
+      "todayit.place.sources.culture.enabled=false",
+      "todayit.place.sources.tourapi.service-key=budget-fixture",
+      "todayit.place.sources.tourapi.budget.daily-limit=2",
+      "todayit.place.sources.tourapi.budget.zone=Pacific/Honolulu"
     })
 class PlaceScheduledJobPostgresTest {
 
   @Container
   static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
 
-  @MockitoBean private TourApiCollectionPlanService collection;
+  @MockitoSpyBean private TourApiRawCollectionService collection;
+  @MockitoBean private PlaceDataSourceRegistry sources;
   @MockitoBean private PlaceIngestionService ingestion;
   @Autowired private PlaceScheduledJobService jobs;
+  @Autowired private PlaceCollectionBatchService batch;
+  @Autowired private TourApiRequestBudget budget;
+  @Autowired private TourApiCollectionPlanService plan;
+  @Autowired private PlaceNormalizationQueryService normalization;
   @Autowired private PlaceJobLock lock;
   @Autowired private PlaceJobHistoryService history;
   @Autowired private JdbcTemplate jdbc;
@@ -77,19 +129,90 @@ class PlaceScheduledJobPostgresTest {
   @BeforeEach
   void clearRuns() {
     jdbc.update("DELETE FROM place_job_run");
+    jdbc.execute("TRUNCATE TABLE batch_job_instance CASCADE");
+    jdbc.update("DELETE FROM external_place_raw");
+    jdbc.update("DELETE FROM tour_api_daily_usage");
   }
 
-  /** 정상 전체 수집 뒤에만 적재하고 집계·성공 상태를 커밋하는지 확인합니다. */
   @Test
+  @DisplayName("설정한 시간대 날짜와 일일 예산으로 같은 인증키의 동시 요청을 제한한다")
+  void limitsConcurrentReservationsInConfiguredBudgetDay() throws Exception {
+    // given
+    ZoneId zone = ZoneId.of("Pacific/Honolulu");
+    budget.reserve();
+    jdbc.update("UPDATE tour_api_daily_usage SET budget_date = budget_date - 1");
+
+    // when
+    List<Boolean> allowed;
+    try (ExecutorService executor = Executors.newFixedThreadPool(4)) {
+      Callable<Boolean> attempt =
+          () -> {
+            try {
+              budget.reserve();
+              return true;
+            } catch (PlaceSourceException exception) {
+              assertThat(exception.getReason()).isEqualTo(Reason.BUDGET_EXHAUSTED);
+              return false;
+            }
+          };
+      allowed = new java.util.ArrayList<>();
+      for (Future<Boolean> result : executor.invokeAll(Collections.nCopies(5, attempt))) {
+        allowed.add(result.get());
+      }
+    }
+
+    // then
+    assertThat(allowed).containsExactlyInAnyOrder(true, true, false, false, false);
+    assertThat(
+            jdbc.queryForList(
+                "SELECT budget_date FROM tour_api_daily_usage ORDER BY budget_date",
+                LocalDate.class))
+        .containsExactly(LocalDate.now(zone).minusDays(1), LocalDate.now(zone));
+    assertThat(
+            jdbc.queryForList(
+                "SELECT request_count FROM tour_api_daily_usage ORDER BY budget_date",
+                Integer.class))
+        .containsExactly(1, 2);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT length(min(service_key_hash)) FROM tour_api_daily_usage", Integer.class))
+        .isEqualTo(64);
+  }
+
+  @Test
+  @DisplayName("목록 확보에서 설정 예산이 소진되면 배치가 대기하고 적재를 시작하지 않는다")
+  void stopsBatchBeforeIngestionWhenBudgetIsExhaustedDuringListing() {
+    // given
+    doThrow(new PlaceSourceException(Reason.BUDGET_EXHAUSTED))
+        .when(collection)
+        .prepareTargets(anyLong(), anyInt(), anyList());
+
+    // when
+    jobs.execute(JobType.COLLECT_AND_INGEST);
+
+    // then
+    verifyNoInteractions(ingestion);
+    assertThat(jdbc.queryForObject("SELECT status FROM batch_job_execution", String.class))
+        .isEqualTo("STOPPED");
+    assertThat(jdbc.queryForObject("SELECT error_code FROM place_job_run", String.class))
+        .isEqualTo("COLLECTION_STOPPED");
+  }
+
+  @Test
+  @DisplayName("정기 실행은 상세 수집을 끝낸 뒤 적재하고 집계를 기록한다")
   void collectionThenIngestionAreOrderedAndRecorded() {
-    when(collection.collect(anyList(), anyInt(), eq(true)))
-        .thenReturn(new RawCollectionResult(3, 3, 0));
+    // given
+    stubCollection(new RawCollectionResult(3, 3, 0));
     when(ingestion.ingestAllTourApi(10)).thenReturn(new PlaceIngestionResult(3, 2, 0, 1, 0, 0));
 
-    assertThat(jobs.execute(JobType.COLLECT_AND_INGEST)).isTrue();
+    // when
+    boolean ran = jobs.execute(JobType.COLLECT_AND_INGEST);
 
+    // then
+    assertThat(ran).isTrue();
     InOrder order = inOrder(collection, ingestion);
-    order.verify(collection).collect(anyList(), eq(10), eq(true));
+    order.verify(collection).prepareTargets(anyLong(), anyInt(), anyList());
+    order.verify(collection).collectPending(anyLong(), anyInt());
     order.verify(ingestion).ingestAllTourApi(10);
     Map<String, Object> row =
         jdbc.queryForMap(
@@ -102,15 +225,17 @@ class PlaceScheduledJobPostgresTest {
     assertThat(row.get("finished_at")).isNotNull();
   }
 
-  /** 일반 상세 실패가 있어도 성공 원본 적재를 진행하고 전체 실행은 실패로 표시하는지 확인합니다. */
   @Test
+  @DisplayName("장소 상세 수집이 일부 실패해도 성공 원본을 적재하고 부분 실패를 기록한다")
   void individualCollectionFailureStillIngestsSuccessesAndRecordsFailedRun() {
-    when(collection.collect(anyList(), anyInt(), eq(true)))
-        .thenReturn(new RawCollectionResult(3, 2, 1));
+    // given
+    stubCollection(new RawCollectionResult(3, 2, 1));
     when(ingestion.ingestAllTourApi(10)).thenReturn(new PlaceIngestionResult(2, 2, 0, 0, 0, 0));
 
+    // when
     jobs.execute(JobType.COLLECT_AND_INGEST);
 
+    // then
     assertThat(
             jdbc.queryForMap(
                 "SELECT status, error_code, ingestion_result->>'stored' AS stored FROM place_job_run"))
@@ -119,34 +244,139 @@ class PlaceScheduledJobPostgresTest {
         .containsEntry("stored", "2");
   }
 
-  /** 인증·쿼터로 중단한 수집 뒤에는 적재를 호출하지 않는지 확인합니다. */
   @Test
-  void stoppedCollectionNeverStartsIngestion() {
-    when(collection.collect(anyList(), anyInt(), eq(true)))
-        .thenReturn(new RawCollectionResult(1, 0, 1, true));
+  @DisplayName("수동 전체 수집은 배치로 원본만 처리하고 적재를 호출하지 않는다")
+  void manualFullRunsBatchWithoutIngestion() {
+    // given
+    stubCollection(new RawCollectionResult(3, 3, 0));
+    RawCollectionProperties properties =
+        new RawCollectionProperties(
+            true, 10, RawCollectionProperties.Mode.FULL, "11", "", "12", List.of());
+    TourApiRawCollectionRunner runner =
+        new TourApiRawCollectionRunner(
+            collection, properties, normalization, plan, lock, Optional.of(batch));
+
+    // when
+    runner.run(new DefaultApplicationArguments());
+
+    // then
+    verify(collection).prepareTargets(anyLong(), anyInt(), anyList());
+    verify(collection).collectPending(anyLong(), anyInt());
+    verifyNoInteractions(ingestion);
+    assertThat(jdbc.queryForObject("SELECT status FROM batch_job_execution", String.class))
+        .isEqualTo("COMPLETED");
+  }
+
+  @ParameterizedTest
+  @CsvSource({"RATE_LIMIT,false", "RATE_LIMIT,true", "BUDGET_EXHAUSTED,false"})
+  @DisplayName("중단된 상세 수집을 재개해 남은 대상만 처리한 뒤 적재한다")
+  void resumesDetailCollectionBeforeIngestion(
+      Reason stopReason, boolean recoverAbandonedExecution) {
+    // given
+    PlaceDataSource source = mock(PlaceDataSource.class);
+    when(sources.get(new SourceKey("TOUR_API", "kor-service2"))).thenReturn(source);
+    Instant time = Instant.parse("2026-10-25T00:00:00Z");
+    when(source.fetchPage(any()))
+        .thenReturn(new SourcePage(List.of(item("001"), item("002")), "", 2, time));
+    AtomicBoolean limited = new AtomicBoolean(true);
+    when(source.fetchComponent(any()))
+        .thenAnswer(
+            call -> {
+              assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+              SourceComponentRequest request = call.getArgument(0);
+              String id = request.sourceId();
+              if (id.equals("002") && limited.get()) {
+                throw new PlaceSourceException(stopReason);
+              }
+              String payload =
+                  request.component() == Component.IMAGES
+                      ? "[]"
+                      : "[{\"contentid\":\"%s\",\"title\":\"장소\"}]".formatted(id);
+              return new SourceComponent(id, request.component(), payload, time);
+            });
+    when(ingestion.ingestAllTourApi(10))
+        .thenAnswer(
+            call -> {
+              assertThat(
+                      jdbc.queryForObject(
+                          "SELECT COUNT(*) FROM external_place_raw WHERE status = 'SUCCESS'",
+                          Integer.class))
+                  .isEqualTo(2);
+              return new PlaceIngestionResult(2, 2, 0, 0, 0, 0);
+            });
+
+    // when
     jobs.execute(JobType.COLLECT_AND_INGEST);
     verifyNoInteractions(ingestion);
-    assertThat(jdbc.queryForMap("SELECT status, error_code, ingestion_result FROM place_job_run"))
+    Map<String, Object> interrupted =
+        jdbc.queryForMap("SELECT status, error_code, ingestion_result FROM place_job_run");
+    if (recoverAbandonedExecution) {
+      jdbc.update("UPDATE batch_job_execution SET status = 'STARTED', end_time = NULL");
+      jdbc.update(
+          "UPDATE batch_step_execution SET status = 'STARTED', end_time = NULL WHERE status = 'STOPPED'");
+    }
+    limited.set(false);
+    jobs.execute(JobType.COLLECT_AND_INGEST);
+
+    // then
+    assertThat(interrupted)
         .containsEntry("status", "FAILED")
         .containsEntry("error_code", "COLLECTION_STOPPED")
         .containsEntry("ingestion_result", null);
+    verify(source).fetchPage(any());
+    verify(source, times(Component.values().length))
+        .fetchComponent(argThat(request -> request.sourceId().equals("001")));
+    verify(ingestion).ingestAllTourApi(10);
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM batch_job_instance", Integer.class))
+        .isEqualTo(1);
+    assertThat(
+            jdbc.queryForList(
+                "SELECT status FROM batch_job_execution ORDER BY job_execution_id", String.class))
+        .containsExactly(recoverAbandonedExecution ? "FAILED" : "STOPPED", "COMPLETED");
+    assertThat(
+            jdbc.queryForMap(
+                "SELECT status, collection_result->>'succeeded' AS collected FROM place_job_run ORDER BY place_job_run_id DESC LIMIT 1"))
+        .containsEntry("status", "SUCCESS")
+        .containsEntry("collected", "2");
   }
 
-  /** 목록·DB 오류를 기록하고 후속 적재를 생략하며 다음 주기의 재처리는 가능한지 확인합니다. */
   @Test
+  @DisplayName("목록 오류로 적재를 생략하고 별도 실패 재적재는 실행한다")
   void collectionExceptionIsRecordedAndNextJobCanRun() {
-    when(collection.collect(anyList(), anyInt(), eq(true)))
-        .thenThrow(new IllegalStateException("private-value"));
-    jobs.execute(JobType.COLLECT_AND_INGEST);
-    assertThat(jdbc.queryForObject("SELECT error_code FROM place_job_run", String.class))
-        .isEqualTo("COLLECTION_ERROR");
-    verifyNoInteractions(ingestion);
+    // given
+    doThrow(new IllegalStateException("fixture"))
+        .when(collection)
+        .prepareTargets(anyLong(), anyInt(), anyList());
     when(ingestion.retryFailedTourApi(10)).thenReturn(new PlaceIngestionResult(0, 0, 0, 0, 0, 0));
-    assertThat(jobs.execute(JobType.RETRY_FAILED)).isTrue();
+
+    // when
+    jobs.execute(JobType.COLLECT_AND_INGEST);
+    boolean retried = jobs.execute(JobType.RETRY_FAILED);
+
+    // then
+    verify(ingestion).retryFailedTourApi(10);
+    org.mockito.Mockito.verifyNoMoreInteractions(ingestion);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT error_code FROM place_job_run WHERE job_type = 'COLLECT_AND_INGEST'",
+                String.class))
+        .isEqualTo("COLLECTION_ERROR");
+    assertThat(retried).isTrue();
     assertThat(
             jdbc.queryForObject(
                 "SELECT COUNT(*) FROM place_job_run WHERE status = 'SUCCESS'", Integer.class))
         .isEqualTo(1);
+  }
+
+  private void stubCollection(RawCollectionResult result) {
+    doNothing().when(collection).prepareTargets(anyLong(), anyInt(), anyList());
+    doReturn(result).when(collection).collectPending(anyLong(), anyInt());
+    doReturn(result).when(collection).summarizeTargets(anyLong());
+  }
+
+  private SourceItem item(String id) {
+    return new SourceItem(
+        id, "{\"contentid\":\"%s\",\"title\":\"장소\",\"contenttypeid\":\"12\"}".formatted(id));
   }
 
   /** 재처리는 외부 수집 없이 실패 원본만 처리하는지 확인합니다. */

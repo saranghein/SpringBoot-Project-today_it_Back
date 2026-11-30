@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 
 import com.todayit.place.raw.entity.ExternalPlaceRaw;
 import com.todayit.place.raw.repository.ExternalPlaceRawRepository;
+import com.todayit.place.raw.repository.PlaceCollectionTargetRepository;
 import com.todayit.place.raw.service.model.RawRetryTarget;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -21,7 +22,8 @@ import org.springframework.data.domain.PageRequest;
 class ExternalPlaceRawQueryServiceTest {
 
   private final ExternalPlaceRawRepository repository = mock(ExternalPlaceRawRepository.class);
-  private final ExternalPlaceRawQueryService service = new ExternalPlaceRawQueryService(repository);
+  private final ExternalPlaceRawQueryService service =
+      new ExternalPlaceRawQueryService(repository, mock(PlaceCollectionTargetRepository.class));
 
   /** 잘못된 ID 구간을 DB 접근 전에 거부하는지 확인합니다. */
   @ParameterizedTest

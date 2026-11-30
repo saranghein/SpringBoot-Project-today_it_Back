@@ -8,6 +8,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.todayit.place.ingestion.batch.PlaceCollectionBatchService;
+import com.todayit.place.ingestion.batch.PlaceCollectionBatchService.Result;
 import com.todayit.place.ingestion.service.PlaceJobLock;
 import com.todayit.place.raw.config.RawCollectionProperties.Mode;
 import com.todayit.place.raw.config.RawCollectionProperties.Target;
@@ -18,10 +20,10 @@ import com.todayit.place.raw.service.TourApiRawCollectionService;
 import com.todayit.place.raw.service.command.TourApiCollectionScope;
 import com.todayit.place.raw.service.model.RawCollectionResult;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.mockito.InOrder;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -30,6 +32,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 class TourApiRawCollectionRunnerTest {
 
   private final PlaceJobLock lock = mock(PlaceJobLock.class);
+  private final PlaceCollectionBatchService batch = mock(PlaceCollectionBatchService.class);
 
   @BeforeEach
   void acquireLock() {
@@ -183,7 +186,8 @@ class TourApiRawCollectionRunnerTest {
             new RawCollectionProperties(true, 10, Mode.NORMALIZE, "11", "", "12", List.of()),
             normalization,
             new TourApiCollectionPlanService(collection, manualTargets()),
-            lock);
+            lock,
+            Optional.of(batch));
 
     // when
     runner.run(new DefaultApplicationArguments());
@@ -222,20 +226,28 @@ class TourApiRawCollectionRunnerTest {
         new RawCollectionProperties(true, 10, mode, "11", "", "12", List.of()),
         mock(PlaceNormalizationQueryService.class),
         new TourApiCollectionPlanService(service, manualTargets()),
-        lock);
+        lock,
+        Optional.of(batch));
   }
 
-  /** 전체 순회 후 개별 상세 실패가 있으면 최종 실행을 실패시키는지 확인합니다. */
   @Test
+  @DisplayName("수동 전체 수집 배치가 부분 실패하면 실행 실패로 처리한다")
   void fullModeRunsAllPagesAndFailsOnIndividualCollectionFailure() {
+    // given
     TourApiRawCollectionService service = mock(TourApiRawCollectionService.class);
-    when(service.collectAll(10, TourApiCollectionScope.seoulAttractions()))
-        .thenReturn(new RawCollectionResult(25, 24, 1));
+    var scopes = List.of(TourApiCollectionScope.seoulAttractions());
+    when(batch.run(scopes, 10, null))
+        .thenReturn(new Result(new RawCollectionResult(25, 24, 1), null, "PARTIAL_FAILURE"));
 
-    assertThatThrownBy(() -> runner(service, Mode.FULL).run(new DefaultApplicationArguments()))
-        .isInstanceOf(IllegalStateException.class);
+    // when
+    Throwable failure =
+        catchThrowable(() -> runner(service, Mode.FULL).run(new DefaultApplicationArguments()));
 
-    verify(service).collectAll(10, TourApiCollectionScope.seoulAttractions());
+    // then
+    assertThat(failure)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("PARTIAL_FAILURE");
+    verify(batch).run(scopes, 10, null);
   }
 
   @Test
@@ -244,12 +256,14 @@ class TourApiRawCollectionRunnerTest {
     // given
     TourApiRawCollectionService service = mock(TourApiRawCollectionService.class);
     TourApiCollectionScope scope = new TourApiCollectionScope("26", "110", "39");
-    when(service.collectAll(10, scope)).thenReturn(new RawCollectionResult(1, 1, 0));
+    when(batch.run(List.of(scope), 10, null))
+        .thenReturn(new Result(new RawCollectionResult(1, 1, 0), null, null));
     ApplicationContextRunner contextRunner =
         new ApplicationContextRunner()
             .withUserConfiguration(
                 TourApiRawCollectionRunner.class, TourApiCollectionPlanService.class)
             .withBean(TourApiRawCollectionService.class, () -> service)
+            .withBean(PlaceCollectionBatchService.class, () -> batch)
             .withBean(PlaceJobLock.class, () -> lock)
             .withBean(TourApiCollectionTargetQueryService.class, this::manualTargets)
             .withBean(
@@ -270,7 +284,7 @@ class TourApiRawCollectionRunnerTest {
                 .run(new DefaultApplicationArguments()));
 
     // then
-    verify(service).collectAll(10, scope);
+    verify(batch).run(List.of(scope), 10, null);
   }
 
   @Test
@@ -284,7 +298,8 @@ class TourApiRawCollectionRunnerTest {
             new RawCollectionProperties(true, 10, Mode.SAMPLE, "", "110", "39", List.of()),
             mock(PlaceNormalizationQueryService.class),
             new TourApiCollectionPlanService(service, manualTargets()),
-            lock);
+            lock,
+            Optional.of(batch));
 
     // when
     Throwable failure = catchThrowable(() -> runner.run(new DefaultApplicationArguments()));
@@ -301,13 +316,14 @@ class TourApiRawCollectionRunnerTest {
     TourApiRawCollectionService service = mock(TourApiRawCollectionService.class);
     TourApiCollectionScope first = new TourApiCollectionScope("26", "110", "39");
     TourApiCollectionScope second = new TourApiCollectionScope("11", "", "14");
-    when(service.collectAll(10, first)).thenReturn(new RawCollectionResult(1, 1, 0));
-    when(service.collectAll(10, second)).thenReturn(new RawCollectionResult(2, 2, 0));
+    when(batch.run(List.of(first, second), 10, null))
+        .thenReturn(new Result(new RawCollectionResult(3, 3, 0), null, null));
     ApplicationContextRunner contextRunner =
         new ApplicationContextRunner()
             .withUserConfiguration(
                 TourApiRawCollectionRunner.class, TourApiCollectionPlanService.class)
             .withBean(TourApiRawCollectionService.class, () -> service)
+            .withBean(PlaceCollectionBatchService.class, () -> batch)
             .withBean(PlaceJobLock.class, () -> lock)
             .withBean(TourApiCollectionTargetQueryService.class, this::manualTargets)
             .withBean(
@@ -332,10 +348,8 @@ class TourApiRawCollectionRunnerTest {
 
           // then
           assertThat(scopes).containsExactly(first, second);
-          InOrder order = org.mockito.Mockito.inOrder(service);
-          order.verify(service).collectAll(10, first);
-          order.verify(service).collectAll(10, second);
-          org.mockito.Mockito.verifyNoMoreInteractions(service);
+          verify(batch).run(List.of(first, second), 10, null);
+          org.mockito.Mockito.verifyNoInteractions(service);
         });
   }
 
@@ -355,14 +369,15 @@ class TourApiRawCollectionRunnerTest {
               properties,
               mock(PlaceNormalizationQueryService.class),
               new TourApiCollectionPlanService(service, manualTargets()),
-              lock);
+              lock,
+              Optional.of(batch));
 
       // when
       Throwable failure = catchThrowable(() -> runner.run(new DefaultApplicationArguments()));
 
       // then
       assertThat(failure).isInstanceOf(IllegalArgumentException.class);
-      org.mockito.Mockito.verifyNoInteractions(service);
+      org.mockito.Mockito.verifyNoInteractions(service, batch);
     }
   }
 }
