@@ -9,6 +9,7 @@ import com.todayit.place.raw.service.model.RawPlaceSnapshot;
 import com.todayit.place.service.model.NormalizedPlace;
 import com.todayit.place.service.model.NormalizedPlace.Category;
 import com.todayit.place.service.model.NormalizedPlace.IntroductionField;
+import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -75,7 +76,7 @@ class TourApiPlaceNormalizationServiceTest {
     intro.put("seat", 40);
 
     // when
-    var introduction = normalize(payload).place().introduction();
+    Map<IntroductionField, String> introduction = normalize(payload).place().introduction();
 
     // then
     assertThat(introduction)

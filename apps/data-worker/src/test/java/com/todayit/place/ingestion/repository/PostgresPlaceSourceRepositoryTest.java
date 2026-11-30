@@ -197,7 +197,7 @@ class PostgresPlaceSourceRepositoryTest {
             collection,
             new TourApiCollectionTargetQueryService(
                 jdbc, new NationwideCollectionProperties(false, List.of())));
-    var args = new DefaultApplicationArguments();
+    DefaultApplicationArguments args = new DefaultApplicationArguments();
     TourApiRawCollectionRunner sample =
         new TourApiRawCollectionRunner(
             collection,

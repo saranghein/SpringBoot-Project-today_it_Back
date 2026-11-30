@@ -235,7 +235,7 @@ class TourApiRawCollectionRunnerTest {
   void fullModeRunsAllPagesAndFailsOnIndividualCollectionFailure() {
     // given
     TourApiRawCollectionService service = mock(TourApiRawCollectionService.class);
-    var scopes = List.of(TourApiCollectionScope.seoulAttractions());
+    List<TourApiCollectionScope> scopes = List.of(TourApiCollectionScope.seoulAttractions());
     when(batch.run(scopes, 10, null))
         .thenReturn(new Result(new RawCollectionResult(25, 24, 1), null, "PARTIAL_FAILURE"));
 
