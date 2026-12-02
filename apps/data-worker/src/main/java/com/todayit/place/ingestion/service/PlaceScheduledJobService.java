@@ -1,10 +1,10 @@
 package com.todayit.place.ingestion.service;
 
+import com.todayit.place.ingestion.batch.PlaceCollectionBatchService;
 import com.todayit.place.ingestion.config.PlaceUpsertProperties;
 import com.todayit.place.ingestion.service.model.PlaceIngestionResult;
 import com.todayit.place.raw.config.RawCollectionProperties;
 import com.todayit.place.raw.service.TourApiCollectionPlanService;
-import com.todayit.place.raw.service.model.RawCollectionResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -22,6 +22,7 @@ public class PlaceScheduledJobService {
   private final PlaceJobHistoryService history;
   private final TourApiCollectionPlanService collection;
   private final PlaceIngestionService ingestion;
+  private final PlaceCollectionBatchService batch;
   private final RawCollectionProperties collectionProperties;
   private final PlaceUpsertProperties upsertProperties;
 
@@ -36,6 +37,7 @@ public class PlaceScheduledJobService {
    * @param history 실행 이력
    * @param collection 목록 순차 수집
    * @param ingestion 장소 적재
+   * @param batch 재개 가능한 수집·적재 작업
    * @param collectionProperties 수집 대상과 페이지 크기
    * @param upsertProperties 적재 묶음 크기
    */
@@ -44,12 +46,14 @@ public class PlaceScheduledJobService {
       PlaceJobHistoryService history,
       TourApiCollectionPlanService collection,
       PlaceIngestionService ingestion,
+      PlaceCollectionBatchService batch,
       RawCollectionProperties collectionProperties,
       PlaceUpsertProperties upsertProperties) {
     this.lock = lock;
     this.history = history;
     this.collection = collection;
     this.ingestion = ingestion;
+    this.batch = batch;
     this.collectionProperties = collectionProperties;
     this.upsertProperties = upsertProperties;
   }
@@ -76,28 +80,25 @@ public class PlaceScheduledJobService {
    */
   private void runJob(JobType type) {
     long id = history.start(type.name());
-    RawCollectionResult collected = null;
     PlaceIngestionResult ingested = null;
     String errorCode = null;
     String stage = type == JobType.COLLECT_AND_INGEST ? "COLLECTION_ERROR" : "INGESTION_ERROR";
     try {
       if (type == JobType.COLLECT_AND_INGEST) {
-        collected =
-            collection.collect(
-                collection.findScopes(collectionProperties), collectionProperties.limit(), true);
+        var result =
+            batch.run(
+                collection.findScopes(collectionProperties),
+                collectionProperties.limit(),
+                upsertProperties.limit());
+        ingested = result.ingestion();
+        errorCode = result.errorCode();
         stage = "HISTORY_ERROR";
-        history.collected(id, collected);
-        if (collected.stoppedEarly()) {
-          errorCode = "COLLECTION_STOPPED";
+        if (result.collection() != null) {
+          history.collected(id, result.collection());
         }
-      }
-      if (errorCode == null) {
-        stage = "INGESTION_ERROR";
-        ingested =
-            type == JobType.RETRY_FAILED
-                ? ingestion.retryFailedTourApi(upsertProperties.limit())
-                : ingestion.ingestAllTourApi(upsertProperties.limit());
-        if ((collected != null && collected.failed() > 0) || ingested.failed() > 0) {
+      } else {
+        ingested = ingestion.retryFailedTourApi(upsertProperties.limit());
+        if (ingested.failed() > 0) {
           errorCode = "PARTIAL_FAILURE";
         }
       }

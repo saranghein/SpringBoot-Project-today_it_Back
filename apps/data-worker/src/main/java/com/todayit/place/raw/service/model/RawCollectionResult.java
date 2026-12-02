@@ -5,7 +5,7 @@ package com.todayit.place.raw.service.model;
  *
  * @param attempted 실제 시도 건수
  * @param succeeded 성공 저장 건수
- * @param failed 실패 저장 건수
+ * @param failed 실패한 시도 건수
  * @param stoppedEarly 인증·호출 한도 오류로 나머지 대상을 중단했는지 여부
  */
 public record RawCollectionResult(int attempted, int succeeded, int failed, boolean stoppedEarly) {

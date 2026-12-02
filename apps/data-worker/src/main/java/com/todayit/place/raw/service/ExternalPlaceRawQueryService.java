@@ -1,7 +1,10 @@
 package com.todayit.place.raw.service;
 
+import com.todayit.place.client.external.PlaceDataSource.SourceItem;
 import com.todayit.place.raw.entity.ExternalPlaceRaw;
 import com.todayit.place.raw.repository.ExternalPlaceRawRepository;
+import com.todayit.place.raw.repository.PlaceCollectionTargetRepository;
+import com.todayit.place.raw.service.model.RawCollectionResult;
 import com.todayit.place.raw.service.model.RawPlaceSnapshot;
 import com.todayit.place.raw.service.model.RawRetryTarget;
 import java.util.List;
@@ -14,12 +17,41 @@ import org.springframework.transaction.annotation.Transactional;
 public class ExternalPlaceRawQueryService {
 
   private final ExternalPlaceRawRepository repository;
+  private final PlaceCollectionTargetRepository collectionTargets;
 
   /**
    * @param repository 원본 저장소
+   * @param collectionTargets 배치 수집 대상 저장소
    */
-  public ExternalPlaceRawQueryService(ExternalPlaceRawRepository repository) {
+  public ExternalPlaceRawQueryService(
+      ExternalPlaceRawRepository repository, PlaceCollectionTargetRepository collectionTargets) {
     this.repository = repository;
+    this.collectionTargets = collectionTargets;
+  }
+
+  /**
+   * 같은 배치 작업의 미완료 대상 첫 묶음을 조회한다.
+   *
+   * @param jobInstanceId 배치 작업 인스턴스 ID
+   * @param provider 공급원 코드
+   * @param limit 한 번에 읽을 대상 수
+   * @return 상세 수집이 필요한 목록 항목
+   */
+  @Transactional(readOnly = true)
+  public List<SourceItem> findPendingTargets(long jobInstanceId, String provider, int limit) {
+    return collectionTargets.findPending(jobInstanceId, provider, limit);
+  }
+
+  /**
+   * 작업별 상세 수집 결과를 조회한다.
+   *
+   * @param jobInstanceId 배치 작업 인스턴스 ID
+   * @param provider 공급원 코드
+   * @return 완료·실패 상태의 상세 수집 집계
+   */
+  @Transactional(readOnly = true)
+  public RawCollectionResult summarizeTargets(long jobInstanceId, String provider) {
+    return collectionTargets.summarize(jobInstanceId, provider);
   }
 
   /**

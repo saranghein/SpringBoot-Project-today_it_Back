@@ -1,11 +1,13 @@
 package com.todayit.place.raw.config;
 
+import com.todayit.place.ingestion.batch.PlaceCollectionBatchService;
 import com.todayit.place.ingestion.service.PlaceJobLock;
 import com.todayit.place.raw.config.RawCollectionProperties.Mode;
 import com.todayit.place.raw.service.PlaceNormalizationQueryService;
 import com.todayit.place.raw.service.TourApiCollectionPlanService;
 import com.todayit.place.raw.service.TourApiRawCollectionService;
 import com.todayit.place.raw.service.model.RawCollectionResult;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
@@ -26,6 +28,7 @@ public class TourApiRawCollectionRunner implements ApplicationRunner {
   private final PlaceNormalizationQueryService normalizationQueryService;
   private final TourApiCollectionPlanService planService;
   private final PlaceJobLock lock;
+  private final Optional<PlaceCollectionBatchService> batch;
 
   /**
    * @param collectionService 실패 원본 재수집 서비스
@@ -33,18 +36,21 @@ public class TourApiRawCollectionRunner implements ApplicationRunner {
    * @param normalizationQueryService 저장 없는 정제 미리보기
    * @param planService 여러 수집 범위의 순차 실행 서비스
    * @param lock 수동·정기 변경 작업이 공유하는 DB 잠금
+   * @param batch FULL 모드에서 사용하는 배치 실행 서비스
    */
   public TourApiRawCollectionRunner(
       TourApiRawCollectionService collectionService,
       RawCollectionProperties properties,
       PlaceNormalizationQueryService normalizationQueryService,
       TourApiCollectionPlanService planService,
-      PlaceJobLock lock) {
+      PlaceJobLock lock,
+      Optional<PlaceCollectionBatchService> batch) {
     this.collectionService = collectionService;
     this.properties = properties;
     this.normalizationQueryService = normalizationQueryService;
     this.planService = planService;
     this.lock = lock;
+    this.batch = batch;
   }
 
   @Override
@@ -59,14 +65,20 @@ public class TourApiRawCollectionRunner implements ApplicationRunner {
   }
 
   private void collect() {
+    if (properties.mode() == Mode.FULL) {
+      var result =
+          batch.orElseThrow().run(planService.findScopes(properties), properties.limit(), null);
+      if (result.errorCode() != null) {
+        throw new IllegalStateException("장소 원본 배치 수집 미완료: " + result.errorCode());
+      }
+      return;
+    }
     RawCollectionResult result =
         switch (properties.mode()) {
           case SAMPLE ->
               planService.collect(planService.findScopes(properties), properties.limit(), false);
-          case FULL ->
-              planService.collect(planService.findScopes(properties), properties.limit(), true);
           case RETRY_FAILED -> collectionService.retryFailed(properties.limit());
-          case NORMALIZE -> throw new IllegalStateException("정제 모드는 수집을 수행할 수 없습니다.");
+          case FULL, NORMALIZE -> throw new IllegalStateException("이 모드에는 별도의 수집 경로를 사용해야 합니다.");
         };
     if ((properties.mode() == Mode.SAMPLE && result.attempted() == 0)
         || result.failed() > 0

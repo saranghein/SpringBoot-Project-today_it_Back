@@ -30,12 +30,6 @@ dependencies {
 
 tasks.named('processTestResources') {
     from(rootProject.file('apps/api/src/main/resources/db/migration')) {
-        include 'V*__create_external_place_raw.sql',
-                'V*__create_spring_batch_metadata.sql',
-                'V*__create_place_collection_target.sql'
-        into 'raw-migration'
-    }
-    from(rootProject.file('apps/api/src/main/resources/db/migration')) {
         into 'place-service-migration'
     }
 }

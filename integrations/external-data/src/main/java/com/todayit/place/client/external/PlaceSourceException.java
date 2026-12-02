@@ -26,6 +26,7 @@ public final class PlaceSourceException extends RuntimeException {
   public enum Reason {
     AUTHENTICATION,
     RATE_LIMIT,
+    BUDGET_EXHAUSTED,
     TRANSIENT,
     INVALID_REQUEST,
     INVALID_RESPONSE,

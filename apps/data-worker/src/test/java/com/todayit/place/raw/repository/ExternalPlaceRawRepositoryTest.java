@@ -61,7 +61,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
     classes = DataWorkerApplication.class,
     properties = {
       "spring.flyway.enabled=true",
-      "spring.flyway.locations=classpath:raw-migration",
+      "spring.flyway.locations=classpath:place-service-migration",
       "spring.jpa.hibernate.ddl-auto=validate",
       "todayit.place.collection.enabled=false",
       "TOUR_API_ENABLED=false",

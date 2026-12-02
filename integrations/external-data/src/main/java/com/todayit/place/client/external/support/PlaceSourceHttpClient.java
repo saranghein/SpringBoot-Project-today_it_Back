@@ -32,6 +32,7 @@ public final class PlaceSourceHttpClient {
   private final String baseUrl;
   private final String serviceKey;
   private final Duration timeout;
+  private final Runnable reserveRequest;
   private final JsonMapper mapper = JsonMapper.builder().build();
 
   /**
@@ -45,10 +46,30 @@ public final class PlaceSourceHttpClient {
    */
   public PlaceSourceHttpClient(
       WebClient client, String baseUrl, String serviceKey, Duration timeout) {
+    this(client, baseUrl, serviceKey, timeout, () -> {});
+  }
+
+  /**
+   * 각 HTTP 요청 전에 공급원에 필요한 호출 예산을 확보한다.
+   *
+   * @param client 공급원 HTTP Client
+   * @param baseUrl 공급원 기본 주소
+   * @param serviceKey URL 인코딩 전 발급키
+   * @param timeout 전체 응답 제한 시간
+   * @param reserveRequest 요청 전 수행할 호출 예산 예약
+   * @throws IllegalArgumentException 제한 시간이 양수가 아닐 때
+   */
+  public PlaceSourceHttpClient(
+      WebClient client,
+      String baseUrl,
+      String serviceKey,
+      Duration timeout,
+      Runnable reserveRequest) {
     this.client = Objects.requireNonNull(client);
     this.baseUrl = Objects.requireNonNull(baseUrl);
     this.serviceKey = Objects.requireNonNull(serviceKey);
     this.timeout = Objects.requireNonNull(timeout);
+    this.reserveRequest = Objects.requireNonNull(reserveRequest);
     if (timeout.isZero() || timeout.isNegative()) {
       throw new IllegalArgumentException("timeout은 양수여야 합니다.");
     }
@@ -66,6 +87,7 @@ public final class PlaceSourceHttpClient {
     if (serviceKey.isBlank()) {
       throw new PlaceSourceException(Reason.AUTHENTICATION);
     }
+    reserveRequest.run();
     try {
       UriComponentsBuilder builder = UriComponentsBuilder.fromUriString(baseUrl).path(path);
       Map<String, Object> variables = new LinkedHashMap<>();
