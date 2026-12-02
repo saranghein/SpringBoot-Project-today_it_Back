@@ -11,7 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** DB 트랜잭션을 열지 않는 전용 세션 잠금으로 수동·정기 작업의 중복 실행을 방지합니다. */
+/** 자동 커밋 연결의 세션 잠금으로 수동·정기 작업의 중복 실행을 방지한다. */
 @Service
 @ConditionalOnExpression(
     "${todayit.place.schedule.enabled:false} or ${todayit.place.collection.enabled:false} or ${todayit.place.upsert.run-enabled:false}")
@@ -28,7 +28,7 @@ public class PlaceJobLock {
   }
 
   /**
-   * 같은 잠금을 사용하는 장소 작업이 실행 중이면 기다리지 않고 건너뜁니다. 작업이 끝나면 잠금을 해제하고, 해제에 실패하면 연결을 폐기합니다.
+   * 같은 잠금을 사용하는 장소 작업이 실행 중이면 즉시 건너뛴다. 작업이 끝나면 잠금을 해제하고, 해제에 실패하면 연결을 폐기한다.
    *
    * @param task 잠금 획득 시 수행할 작업
    * @return 잠금을 획득해 작업이 반환되면 true, 잠금을 획득하지 못하면 false
@@ -73,7 +73,7 @@ public class PlaceJobLock {
   }
 
   /**
-   * 잠금 전용 연결에서 허용한 SQL만 실행합니다.
+   * 잠금 전용 연결에서 허용한 SQL만 실행한다.
    *
    * @param connection 자동 커밋 연결
    * @param sql 내부 잠금 또는 해제 SQL
@@ -88,7 +88,7 @@ public class PlaceJobLock {
         return rows.next() && rows.getBoolean(1);
       }
     } catch (SQLException exception) {
-      // 잠금 획득 응답이 유실된 경우에도 풀에 잠금 보유 세션을 돌려주지 않습니다.
+      // 잠금 획득 응답이 유실되면 세션을 폐기해 연결 풀이 잠금 보유 세션을 재사용하는 일을 방지한다.
       try {
         connection.abort(Runnable::run);
       } catch (SQLException abortFailure) {

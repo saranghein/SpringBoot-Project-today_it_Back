@@ -8,9 +8,11 @@ import com.todayit.place.raw.config.TourApiDailyBudgetProperties;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.HexFormat;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -28,18 +30,24 @@ public class TourApiDailyBudgetService implements TourApiRequestBudget {
   private final String keyHash;
   private final ZoneId zone;
   private final int dailyLimit;
+  private final Clock clock;
 
   /**
    * @param jdbc 예산을 저장하는 worker DB
    * @param sources TourAPI 인증키 설정
    * @param budget 일일 호출 예산과 집계 시간대
+   * @param clock 예산 집계일 계산에 사용할 시계
    */
   public TourApiDailyBudgetService(
-      JdbcTemplate jdbc, PlaceSourceProperties sources, TourApiDailyBudgetProperties budget) {
+      JdbcTemplate jdbc,
+      PlaceSourceProperties sources,
+      TourApiDailyBudgetProperties budget,
+      @Qualifier("tourApiBudgetClock") Clock clock) {
     this.jdbc = jdbc;
     this.keyHash = hash(sources.tourapi().serviceKey());
     this.zone = ZoneId.of(budget.zone());
     this.dailyLimit = budget.dailyLimit();
+    this.clock = clock;
   }
 
   /**
@@ -60,13 +68,20 @@ public class TourApiDailyBudgetService implements TourApiRequestBudget {
             WHERE tour_api_daily_usage.request_count < ?
             """,
             keyHash,
-            LocalDate.now(zone),
+            LocalDate.ofInstant(clock.instant(), zone),
             dailyLimit);
     if (reserved == 0) {
       throw new PlaceSourceException(Reason.BUDGET_EXHAUSTED);
     }
   }
 
+  /**
+   * 같은 발급키의 일일 사용량을 연결할 수 있도록 원문 대신 SHA-256 식별자를 생성한다.
+   *
+   * @param key TourAPI 발급키
+   * @return 소문자 16진수로 표현한 발급키 해시
+   * @throws IllegalStateException 실행 환경이 SHA-256을 제공하지 않을 때
+   */
   private String hash(String key) {
     try {
       byte[] digest =

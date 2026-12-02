@@ -64,6 +64,11 @@ public class TourApiRawCollectionRunner implements ApplicationRunner {
     }
   }
 
+  /**
+   * 장소 작업 잠금을 보유한 상태에서 수동 수집을 실행한다. 미리보기는 호출자가 별도로 처리한다.
+   *
+   * @throws IllegalStateException 수집에 실패하거나 중단됐거나 표본이 비어 있을 때
+   */
   private void collect() {
     if (properties.mode() == Mode.FULL) {
       var result =

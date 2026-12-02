@@ -23,7 +23,7 @@ public interface ExternalPlaceRawRepository extends JpaRepository<ExternalPlaceR
   Optional<ExternalPlaceRaw> findByProviderAndSourceId(String provider, String sourceId);
 
   /**
-   * 공급원과 상태가 같은 원본의 첫 묶음을 PK 순서로 조회합니다.
+   * 공급원과 상태가 같은 원본의 첫 묶음을 PK 순서로 조회한다.
    *
    * @param provider 공급원 코드
    * @param status 수집 상태
@@ -34,7 +34,7 @@ public interface ExternalPlaceRawRepository extends JpaRepository<ExternalPlaceR
       String provider, String status, Pageable pageable);
 
   /**
-   * 실패 원본을 마지막 갱신이 오래된 순으로 조회합니다. 갱신 시각이 같으면 PK를 사용합니다.
+   * 실패 원본을 마지막 갱신이 오래된 순으로 조회한다. 갱신 시각이 같으면 PK를 사용한다.
    *
    * @param provider 공급원 코드
    * @param pageable 첫 페이지와 최대 조회 건수

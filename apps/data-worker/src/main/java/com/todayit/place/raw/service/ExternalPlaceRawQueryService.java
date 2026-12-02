@@ -3,11 +3,15 @@ package com.todayit.place.raw.service;
 import com.todayit.place.client.external.PlaceDataSource.SourceItem;
 import com.todayit.place.raw.entity.ExternalPlaceRaw;
 import com.todayit.place.raw.repository.ExternalPlaceRawRepository;
+import com.todayit.place.raw.repository.PlaceCollectionCheckpointRepository;
 import com.todayit.place.raw.repository.PlaceCollectionTargetRepository;
+import com.todayit.place.raw.service.command.TourApiCollectionScope;
 import com.todayit.place.raw.service.model.RawCollectionResult;
 import com.todayit.place.raw.service.model.RawPlaceSnapshot;
 import com.todayit.place.raw.service.model.RawRetryTarget;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,15 +22,32 @@ public class ExternalPlaceRawQueryService {
 
   private final ExternalPlaceRawRepository repository;
   private final PlaceCollectionTargetRepository collectionTargets;
+  private final PlaceCollectionCheckpointRepository checkpoints;
 
   /**
    * @param repository 원본 저장소
    * @param collectionTargets 배치 수집 대상 저장소
+   * @param checkpoints 범위별 상세 수집 기준점 저장소
    */
   public ExternalPlaceRawQueryService(
-      ExternalPlaceRawRepository repository, PlaceCollectionTargetRepository collectionTargets) {
+      ExternalPlaceRawRepository repository,
+      PlaceCollectionTargetRepository collectionTargets,
+      PlaceCollectionCheckpointRepository checkpoints) {
     this.repository = repository;
     this.collectionTargets = collectionTargets;
+    this.checkpoints = checkpoints;
+  }
+
+  /**
+   * 공급원의 수집 범위별 상세 수집 기준점을 조회한다.
+   *
+   * @param provider 공급원 코드
+   * @param scope 법정동과 관광타입으로 지정한 수집 범위
+   * @return 상세 수집을 완료한 마지막 수정일, 기준점이 없으면 빈 값
+   */
+  @Transactional(readOnly = true)
+  public Optional<LocalDate> findCollectedThrough(String provider, TourApiCollectionScope scope) {
+    return checkpoints.findCollectedThrough(provider, scope);
   }
 
   /**
@@ -55,7 +76,7 @@ public class ExternalPlaceRawQueryService {
   }
 
   /**
-   * 해당 공급원의 FAILED 원본 중 마지막 갱신이 오래된 첫 묶음을 조회합니다. 재실패한 원본은 갱신 시각이 바뀌어 뒤로 이동합니다.
+   * 해당 공급원의 FAILED 원본 중 마지막 갱신이 오래된 첫 묶음을 조회한다. 재실패한 원본은 갱신 시각이 바뀌어 뒤로 이동한다.
    *
    * @param provider 공급원 코드
    * @param limit 최대 조회 건수, 1~10

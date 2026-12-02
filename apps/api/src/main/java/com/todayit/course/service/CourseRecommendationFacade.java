@@ -207,6 +207,14 @@ public class CourseRecommendationFacade {
     return results;
   }
 
+  /**
+   * 추천 코스에 첫 방문 장소의 이미지와 좋아요 수를 채우며, 이미지를 찾을 수 없으면 빈 값으로 둔다.
+   *
+   * @param course 카드로 표시할 추천 코스
+   * @param details 장소 식별자별 조회 결과
+   * @param likeCounts 코스 식별자별 좋아요 수
+   * @return 사용자에게 표시할 추천 코스 카드
+   */
   private RecommendedCourseResult toCard(
       Course course, Map<Integer, CoursePlaceItem> details, Map<Integer, Long> likeCounts) {
     CoursePlaceItem first =
@@ -228,10 +236,23 @@ public class CourseRecommendationFacade {
         course.getUpdatedAt());
   }
 
+  /**
+   * 중복된 테마 이름을 하나로 합쳐 추천 유사도와 카드 표시의 기준으로 사용한다.
+   *
+   * @param course 테마를 읽을 코스
+   * @return 순서를 보장하지 않는 고유 테마 이름 집합
+   */
   private Set<String> themeNames(Course course) {
     return course.getThemes().stream().map(t -> t.getTheme().getName()).collect(Collectors.toSet());
   }
 
+  /**
+   * 시도 코드만 지정하면 해당 시도의 장소를 고르고, 시군구까지 지정하면 두 코드가 일치하는 장소를 고른다.
+   *
+   * @param placeRegions 추천 후보 장소의 지역 정보
+   * @param region 시도 코드 또는 시도와 시군구를 결합한 코드, 지역 조건이 없으면 null
+   * @return 일치한 장소 식별자 집합, 지역 조건이 없으면 빈 집합
+   */
   private Set<Integer> matchingPlaces(List<CoursePlaceRegion> placeRegions, String region) {
     if (region == null) {
       return Set.of();
@@ -246,6 +267,13 @@ public class CourseRecommendationFacade {
         .collect(Collectors.toSet());
   }
 
+  /**
+   * 후보 테마와 각 스크랩 코스 테마의 교집합 크기를 합집합 크기로 나누어 평균을 구한다.
+   *
+   * @param themes 추천 후보의 테마 이름
+   * @param history 스크랩 코스별 테마 이름 집합
+   * @return 0에서 1 사이의 평균 유사도, 후보 테마나 스크랩 기록이 없으면 0
+   */
   private double similarity(Set<String> themes, List<Set<String>> history) {
     if (themes.isEmpty() || history.isEmpty()) {
       return 0.0;
@@ -261,6 +289,12 @@ public class CourseRecommendationFacade {
         .orElse(0.0);
   }
 
+  /**
+   * DB가 반환하는 집계 숫자를 카드 조회에 사용하는 코스 식별자와 좋아요 수 타입으로 변환한다.
+   *
+   * @param rows 각 행에 코스 식별자와 좋아요 수가 순서대로 들어 있는 집계 결과
+   * @return 코스 식별자별 좋아요 수
+   */
   private Map<Integer, Long> counts(List<Object[]> rows) {
     return rows.stream()
         .collect(

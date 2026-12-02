@@ -91,6 +91,15 @@ public class PlaceIngestionService {
     return ingestInOrder(batchSize, true);
   }
 
+  /**
+   * 실행 시작 시 원본 ID 상한을 고정하고 그 범위의 성공 원본을 PK 순서로 처리한다.
+   *
+   * @param batchSize 한 번에 조회할 원본 건수, 1~10
+   * @param pendingOnly 서비스 반영 대기 원본만 처리하면 true
+   * @return 전체 묶음의 처리 결과 집계
+   * @throws IllegalArgumentException 묶음 크기가 1~10 범위를 벗어났을 때
+   * @throws IllegalStateException 다음 묶음의 마지막 ID가 진행 범위를 벗어났을 때
+   */
   private PlaceIngestionResult ingestInOrder(int batchSize, boolean pendingOnly) {
     validateLimit(batchSize);
     long upperBound = rawQueryService.findSucceededUpperBound("TOUR_API");

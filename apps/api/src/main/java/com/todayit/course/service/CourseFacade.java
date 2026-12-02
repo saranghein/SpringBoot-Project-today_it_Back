@@ -340,6 +340,12 @@ public class CourseFacade implements MemberCourseQueryService {
         copiedCourse.getCreatedAt());
   }
 
+  /**
+   * 장소를 방문 순서로 조합하고 조회에서 빠진 장소에도 기존 코스 순서와 체류 시간을 보존한다.
+   *
+   * @param coursePlaces 코스에 연결된 장소 목록
+   * @return 방문 순서로 정렬한 장소 상세 목록
+   */
   private List<CoursePlaceDetailResult> toCoursePlaceDetailResults(List<CoursePlace> coursePlaces) {
     List<Integer> placeIds = coursePlaces.stream().map(CoursePlace::getPlaceId).distinct().toList();
     Map<Integer, CoursePlaceItem> placeMap =
@@ -431,6 +437,13 @@ public class CourseFacade implements MemberCourseQueryService {
         course.getBeforeVisit());
   }
 
+  /**
+   * 작성자에게 상세 조회를 허용하고, 다른 요청자에게는 확정·공개 코스만 허용한다.
+   *
+   * @param course 접근 권한을 확인할 코스
+   * @param isWriter 요청자가 코스 작성자이면 true
+   * @return 상세 코스를 조회할 수 있으면 true
+   */
   private boolean canAccessCourse(Course course, boolean isWriter) {
     if (isWriter) {
       return true;
@@ -567,6 +580,12 @@ public class CourseFacade implements MemberCourseQueryService {
         cardList, coursePage.getNumber(), coursePage.getSize(), coursePage.getTotalElements());
   }
 
+  /**
+   * 목록의 순서를 유지하고 각 코스의 첫 방문 장소에서 대표 이미지를 선택한다. 좋아요 집계가 없는 코스에는 0을 사용한다.
+   *
+   * @param courses 정렬과 페이징이 적용된 코스 목록
+   * @return 내 코스 또는 스크랩 목록에서 사용할 카드 결과
+   */
   private List<MyCourseCardResult> toMyCourseCardResults(List<Course> courses) {
     List<Integer> firstPlaceIds =
         courses.stream()

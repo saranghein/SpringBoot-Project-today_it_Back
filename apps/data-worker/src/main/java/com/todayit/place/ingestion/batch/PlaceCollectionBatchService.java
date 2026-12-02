@@ -13,7 +13,7 @@ import static com.todayit.place.ingestion.batch.PlaceCollectionBatchConfiguratio
 import static com.todayit.place.ingestion.batch.PlaceCollectionBatchConfiguration.TOUR_API;
 
 import com.todayit.place.ingestion.service.model.PlaceIngestionResult;
-import com.todayit.place.raw.repository.PlaceCollectionCheckpointRepository;
+import com.todayit.place.raw.service.ExternalPlaceRawQueryService;
 import com.todayit.place.raw.service.TourApiRawCollectionService;
 import com.todayit.place.raw.service.command.TourApiCollectionScope;
 import com.todayit.place.raw.service.model.RawCollectionResult;
@@ -41,7 +41,7 @@ public class PlaceCollectionBatchService {
   private final JobRepository jobs;
   private final JobOperator operator;
   private final TourApiRawCollectionService collection;
-  private final PlaceCollectionCheckpointRepository checkpoints;
+  private final ExternalPlaceRawQueryService rawQuery;
   private final JsonMapper json;
 
   PlaceCollectionBatchService(
@@ -49,13 +49,13 @@ public class PlaceCollectionBatchService {
       JobRepository jobs,
       JobOperator operator,
       TourApiRawCollectionService collection,
-      PlaceCollectionCheckpointRepository checkpoints,
+      ExternalPlaceRawQueryService rawQuery,
       JsonMapper json) {
     this.job = job;
     this.jobs = jobs;
     this.operator = operator;
     this.collection = collection;
-    this.checkpoints = checkpoints;
+    this.rawQuery = rawQuery;
     this.json = json;
   }
 
@@ -75,15 +75,16 @@ public class PlaceCollectionBatchService {
   }
 
   /**
-   * 미완료 증분 작업을 먼저 재개하거나 범위별 날짜를 고정해 새 작업을 시작한다.
+   * 미완료 증분 작업의 기존 날짜 범위로 재개하거나 범위별 날짜를 고정해 새 작업을 시작한다. 호출자가 장소 작업 잠금을 보유한다.
    *
    * @param scopes 정기 수집 범위
-   * @param collectionSize 목록 페이지와 상세 묶음 크기
-   * @param ingestionSize 적재 묶음 크기
-   * @param firstDate 초기 전체 수집을 시작한 날짜
-   * @param through 이번 작업의 마지막 수정일
-   * @param overlapDays 이미 완료한 날짜를 다시 읽을 일수
+   * @param collectionSize 목록 페이지와 상세 조회 묶음 크기, 1~10
+   * @param ingestionSize 적재 묶음 크기, 1~10
+   * @param firstDate 기준점이 없는 수집 범위에 적용할 첫 증분 수집 시작일
+   * @param through 새 작업의 마지막 수정일, 포함
+   * @param overlapDays 마지막 수집 완료일을 포함해 다시 읽을 일수, 1 이상
    * @return 수집·적재 결과와 실패 분류
+   * @throws IllegalStateException 배치 실행을 시작하거나 재개할 수 없을 때
    */
   public Result runIncremental(
       List<TourApiCollectionScope> scopes,
@@ -103,7 +104,7 @@ public class PlaceCollectionBatchService {
               new JobParametersBuilder(settings).addString(THROUGH, through.toString());
           for (int index = 0; index < scopes.size(); index++) {
             LocalDate from =
-                checkpoints
+                rawQuery
                     .findCollectedThrough(TOUR_API, scopes.get(index))
                     .map(date -> date.minusDays(overlapDays - 1L))
                     .orElse(firstDate);
@@ -113,6 +114,14 @@ public class PlaceCollectionBatchService {
         });
   }
 
+  /**
+   * 잠금을 보유한 호출에서 직전 실행을 재시작하거나 새로운 작업을 시작한다. 실행 중으로 남은 이력은 복구한 뒤 재시작한다.
+   *
+   * @param settings 이전 작업을 식별할 고정 수집 설정
+   * @param newParameters 새 작업을 시작할 때만 계산할 파라미터 빌더
+   * @return 수집·적재 집계와 배치 종료 상태에 따른 실패 분류
+   * @throws IllegalStateException 이전 작업 상태가 불명확하거나 배치를 시작 또는 재개할 수 없을 때
+   */
   private Result run(JobParameters settings, Supplier<JobParametersBuilder> newParameters) {
     JobExecution previous = latestMatchingExecution(settings);
     try {
@@ -139,6 +148,12 @@ public class PlaceCollectionBatchService {
     }
   }
 
+  /**
+   * 배치 이력에서 설정이 일치하는 가장 최근 인스턴스의 마지막 실행을 찾는다. 증분 실행은 이전에 고정한 날짜 범위를 유지한다.
+   *
+   * @param settings 범위, 묶음 크기와 모드를 식별하는 고정 설정
+   * @return 일치하는 마지막 실행, 이력이 없으면 null
+   */
   private JobExecution latestMatchingExecution(JobParameters settings) {
     for (int offset = 0; ; offset += HISTORY_PAGE_SIZE) {
       List<JobInstance> instances = jobs.getJobInstances(job.getName(), offset, HISTORY_PAGE_SIZE);
@@ -158,6 +173,14 @@ public class PlaceCollectionBatchService {
     }
   }
 
+  /**
+   * 재시작 여부를 비교하는 고정 설정을 구성한다. 범위 순서를 보존하고, 수집 전용 작업은 적재 크기를 생략한다.
+   *
+   * @param scopes 실행 순서가 확정된 수집 범위
+   * @param collectionSize 목록 페이지와 상세 조회 묶음 크기
+   * @param ingestionSize 적재 묶음 크기, 수집 전용이면 null
+   * @return 배치 고정 설정을 담은 파라미터 빌더
+   */
   private JobParametersBuilder settings(
       List<TourApiCollectionScope> scopes, int collectionSize, Integer ingestionSize) {
     JobParametersBuilder parameters =
@@ -176,6 +199,12 @@ public class PlaceCollectionBatchService {
     return parameters;
   }
 
+  /**
+   * 이전 실행에서 커밋한 상세 결과와 배치 이력의 적재 집계를 합쳐 실행 결과를 구성한다. 상세 단계가 중단되면 중단을 일으킨 시도를 집계에 포함한다.
+   *
+   * @param execution 결과를 조회할 배치 실행
+   * @return 해당 작업의 집계와 실행 상태에 따른 실패 분류
+   */
   private Result result(JobExecution execution) {
     JobInstance instance = execution.getJobInstance();
     StepExecution detail = jobs.getLastStepExecution(instance, DETAIL_STEP);

@@ -199,6 +199,12 @@ public record CourseSearchRequest(
         resolvedSize);
   }
 
+  /**
+   * 지역 필터 파서가 검증한 시도·시군구 코드를 코스 조회 조건으로 변환한다.
+   *
+   * @return 요청 순서의 지역별 조회 조건
+   * @throws com.todayit.region.exception.RegionException 지역 조건의 형식이나 시군구 개수 제한을 위반했을 때
+   */
   private List<RegionFilter> parseRegionFilters() {
     return RegionFilterParser.parse(regions).stream()
         .map(value -> new RegionFilter(value.sidoCode(), value.sigunguCodes()))

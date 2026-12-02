@@ -55,6 +55,11 @@ public class PlaceUpsertRunner implements ApplicationRunner {
     }
   }
 
+  /**
+   * 장소 작업 잠금을 보유한 상태에서 설정한 수동 적재 모드를 실행한다.
+   *
+   * @throws IllegalStateException 장소 적재에서 실패한 건이 있을 때
+   */
   private void ingest() {
     PlaceIngestionResult result =
         switch (properties.mode()) {

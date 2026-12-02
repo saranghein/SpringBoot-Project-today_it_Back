@@ -555,6 +555,13 @@ public class CourseCommandService {
     return new UpdateCourseVisibilityResult(course.getCourseId(), visibility, now);
   }
 
+  /**
+   * 활성 코스의 좋아요 등록을 허용하며, 다른 회원의 비공개 코스에는 조회 실패와 같은 오류를 반환한다.
+   *
+   * @param course 좋아요 등록 대상 코스
+   * @param memberId 좋아요를 등록하는 회원 식별자
+   * @throws CourseException 코스가 삭제됐거나 비활성이거나 회원에게 공개되지 않았을 때
+   */
   private void validateCourseForLike(Course course, String memberId) {
     if (course.getDeletedAt() != null || course.getStatus() != CourseStatus.ACTIVE) {
       throw new CourseException(CourseErrorCode.NOT_FOUND);
@@ -672,6 +679,12 @@ public class CourseCommandService {
     return new UpdateCourseTransportResult(course.getCourseId(), transport);
   }
 
+  /**
+   * 좋아요·스크랩 저장에서 코스 참조가 사라진 경우를 다른 무결성 위반과 구분한다.
+   *
+   * @param e 반응 저장에서 발생한 무결성 위반 예외
+   * @return 원인 예외의 메시지에 코스 외래 키 제약 이름이 있으면 true
+   */
   private boolean isCourseForeignKeyViolation(DataIntegrityViolationException e) {
     Throwable current = e;
     while (current != null) {

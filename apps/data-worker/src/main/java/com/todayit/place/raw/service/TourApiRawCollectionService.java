@@ -219,13 +219,15 @@ public class TourApiRawCollectionService {
   }
 
   /**
-   * 고정한 날짜 범위에서 상세 수집이 필요한 표출 장소를 등록한다.
+   * 이전 목록 단계에서 저장한 대기 대상을 지우고, 고정한 날짜 범위에서 상세 수집이 필요한 표출 장소를 다시 등록한다.
    *
    * @param jobInstanceId 배치 작업 인스턴스 ID
-   * @param pageSize 목록 페이지 크기
+   * @param pageSize 목록 페이지 크기, 1~10
    * @param scopes 수집 범위
-   * @param fromDates 수집 범위 순서대로 지정한 시작일
-   * @param through 수집할 마지막 날짜
+   * @param fromDates 수집 범위별 시작일, scopes와 같은 순서와 개수
+   * @param through 수집할 마지막 수정일, 포함
+   * @throws IllegalStateException 상세 수집 결과가 이미 기록된 작업일 때
+   * @throws PlaceSourceException 공급원이나 목록 조회에 실패하거나 응답 수정일이 유효하지 않을 때
    */
   @Transactional(propagation = Propagation.NEVER)
   public void prepareIncrementalTargets(
@@ -264,6 +266,16 @@ public class TourApiRawCollectionService {
     }
   }
 
+  /**
+   * 응답 수정일이 요청일과 모순되는지 확인한 후 증분 수집 구간에 속하는 항목만 선택한다.
+   *
+   * @param item 공급원 목록에서 읽은 장소
+   * @param requested 목록 요청에 실제로 사용한 날짜
+   * @param from 배치 수집 시작일, 포함
+   * @param through 배치 수집 종료일, 포함
+   * @return 항목의 수정일이 증분 수집 구간에 속하면 true
+   * @throws PlaceSourceException 응답 수정일의 형식이 잘못됐거나 요청일보다 앞설 때
+   */
   private boolean inIncrementalWindow(
       SourceItem item, LocalDate requested, LocalDate from, LocalDate through) {
     String value = read(item.payloadJson()).path("modifiedtime").asText();
@@ -351,6 +363,16 @@ public class TourApiRawCollectionService {
     return queryService.summarizeTargets(jobInstanceId, SOURCE.provider());
   }
 
+  /**
+   * 목록 전체 건수와 페이지 진행을 대조해 중복이나 누락을 감지한다. 처리기가 중단을 요청하면 다음 페이지 호출을 생략한다.
+   *
+   * @param source 목록을 조회할 공급원
+   * @param pageSize 페이지당 최대 항목 수
+   * @param filters 전체 순회에 적용할 목록 조건
+   * @param handlePage 검증된 페이지를 처리하며 계속 조회하려면 true를 반환하는 함수
+   * @return 마지막 페이지까지 검증했으면 true, 처리기가 중단했으면 false
+   * @throws PlaceSourceException 목록 호출에 실패했거나 응답이 일관되지 않을 때
+   */
   private boolean walkPages(
       PlaceDataSource source,
       int pageSize,

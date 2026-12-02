@@ -99,6 +99,16 @@ public class PlaceSourceConfiguration {
     return new PlaceSourceHttpClient(httpBuilder().build(), baseUrl, key, timeout);
   }
 
+  /**
+   * 요청 예산 예약 한 건이 HTTP 요청 시도 한 건에 대응하도록 전송 계층 자동 재시도를 끈다.
+   *
+   * @param baseUrl 고정된 공급원 API 주소
+   * @param key URL 인코딩 전 발급키
+   * @param timeout 공급원 응답을 기다릴 최대 시간
+   * @param reserveRequest 전송 전에 실행할 요청 예산 예약 함수
+   * @return 요청 예산을 적용하는 공급원 HTTP 클라이언트
+   * @throws IllegalArgumentException 제한 시간이 양수가 아닐 때
+   */
   private PlaceSourceHttpClient http(
       String baseUrl, String key, Duration timeout, Runnable reserveRequest) {
     WebClient client =
@@ -108,6 +118,11 @@ public class PlaceSourceConfiguration {
     return new PlaceSourceHttpClient(client, baseUrl, key, timeout, reserveRequest);
   }
 
+  /**
+   * 외부 응답을 디코딩할 때 사용할 메모리를 응답당 2 MiB로 제한한다.
+   *
+   * @return 공통 응답 크기 제한이 적용된 HTTP 클라이언트 빌더
+   */
   private WebClient.Builder httpBuilder() {
     return WebClient.builder()
         .codecs(codecs -> codecs.defaultCodecs().maxInMemorySize(2 * 1024 * 1024));

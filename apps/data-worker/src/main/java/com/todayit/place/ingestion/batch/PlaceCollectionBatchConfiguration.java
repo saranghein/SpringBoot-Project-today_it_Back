@@ -4,8 +4,8 @@ import com.todayit.place.client.external.PlaceSourceException;
 import com.todayit.place.client.external.PlaceSourceException.Reason;
 import com.todayit.place.ingestion.service.PlaceIngestionService;
 import com.todayit.place.ingestion.service.model.PlaceIngestionResult;
-import com.todayit.place.raw.repository.PlaceCollectionCheckpointRepository;
 import com.todayit.place.raw.service.ExternalPlaceRawCommandService;
+import com.todayit.place.raw.service.ExternalPlaceRawQueryService;
 import com.todayit.place.raw.service.TourApiRawCollectionService;
 import com.todayit.place.raw.service.command.TourApiCollectionScope;
 import com.todayit.place.raw.service.model.RawCollectionResult;
@@ -145,22 +145,40 @@ class PlaceCollectionBatchConfiguration {
       JobRepository jobs,
       JobOperator operator,
       TourApiRawCollectionService collection,
-      PlaceCollectionCheckpointRepository checkpoints,
+      ExternalPlaceRawQueryService rawQuery,
       JsonMapper json) {
     return new PlaceCollectionBatchService(
-        placeCollectionJob, jobs, operator, collection, checkpoints, json);
+        placeCollectionJob, jobs, operator, collection, rawQuery, json);
   }
 
+  /**
+   * 배치에 증분 모드 표지가 기록됐는지 확인한다.
+   *
+   * @param parameters 저장된 배치 작업 파라미터
+   * @return 증분 모드 표지가 있으면 true
+   */
   private boolean isIncremental(JobParameters parameters) {
     return parameters.getString(INCREMENTAL) != null;
   }
 
+  /**
+   * 작업 접수 때 고정한 시작일을 수집 범위와 같은 순서로 복원한다.
+   *
+   * @param parameters 범위별 시작일을 포함한 증분 배치 파라미터
+   * @return 수집 범위별 시작일 목록
+   */
   private List<LocalDate> fromDates(JobParameters parameters) {
     return IntStream.range(0, parameters.getLong(SCOPE_COUNT).intValue())
         .mapToObj(index -> LocalDate.parse(parameters.getString(FROM_PREFIX + index)))
         .toList();
   }
 
+  /**
+   * 상세 수집을 완료한 뒤, 이번 실행에서 날짜 범위가 유효했던 수집 범위만 기준점을 갱신한다.
+   *
+   * @param rawCommand 수집 기준점을 저장할 원본 서비스
+   * @param parameters 범위별 시작일과 공통 종료일을 기록한 증분 배치 파라미터
+   */
   private void advanceCheckpoints(
       ExternalPlaceRawCommandService rawCommand, JobParameters parameters) {
     LocalDate through = LocalDate.parse(parameters.getString(THROUGH));
@@ -174,6 +192,15 @@ class PlaceCollectionBatchConfiguration {
     rawCommand.advanceCheckpoints(TOUR_API, completed, through);
   }
 
+  /**
+   * 외부 호출을 트랜잭션 밖에서 수행하도록 단계를 구성하고 각 저장 서비스가 커밋 경계를 관리하게 한다.
+   *
+   * @param name 배치 이력에 기록할 단계 이름
+   * @param jobs 배치 메타데이터 저장소
+   * @param transactions 단계의 트랜잭션 전파를 적용할 관리자
+   * @param tasklet 이 단계에서 실행할 작업
+   * @return 외부 호출을 포함할 수 있는 배치 단계
+   */
   private Step step(
       String name, JobRepository jobs, PlatformTransactionManager transactions, Tasklet tasklet) {
     // 외부 호출은 트랜잭션 밖에서 수행하고 각 저장 서비스가 커밋 경계를 관리한다.
@@ -184,6 +211,12 @@ class PlaceCollectionBatchConfiguration {
         .build();
   }
 
+  /**
+   * 배치 파라미터에서 수집 범위와 순서를 복원한다. 빈 시군구 코드는 시도 전체 범위로 유지한다.
+   *
+   * @param parameters 인덱스별 수집 범위를 저장한 배치 파라미터
+   * @return 작업 접수 때 지정한 순서의 수집 범위
+   */
   private List<TourApiCollectionScope> scopes(JobParameters parameters) {
     return IntStream.range(0, parameters.getLong(SCOPE_COUNT).intValue())
         .mapToObj(

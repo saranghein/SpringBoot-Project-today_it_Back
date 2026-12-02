@@ -124,6 +124,15 @@ public class PlaceCollectionTargetRepository {
     return finishPending(jobInstanceId, provider, sourceId, "FAILED");
   }
 
+  /**
+   * 대기 상태인 상세 수집 대상만 완료 또는 실패로 전이해 이미 커밋한 결과를 보존한다.
+   *
+   * @param jobInstanceId 배치 작업 인스턴스 ID
+   * @param provider 공급원 코드
+   * @param sourceId 공급원 장소 ID
+   * @param status 적용할 종료 상태
+   * @return 대기 대상 한 건의 상태가 바뀌었으면 true
+   */
   private boolean finishPending(
       long jobInstanceId, String provider, String sourceId, String status) {
     return jdbc.update(
