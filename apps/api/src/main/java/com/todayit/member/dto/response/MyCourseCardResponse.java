@@ -1,4 +1,4 @@
-package com.todayit.course.dto.response;
+package com.todayit.member.dto.response;
 
 import com.todayit.course.entity.CourseStatus;
 import com.todayit.course.entity.CourseVisibility;
@@ -8,7 +8,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * 내 코스 조회 목록의 코스 카드 응답입니다.
+ * 회원의 내 코스·스크랩 코스 목록에서 사용하는 카드 응답을 정의한다.
  *
  * @param courseId 코스 식별자
  * @param title 코스 제목
@@ -94,7 +94,7 @@ public record MyCourseCardResponse(
         LocalDateTime updatedAt) {
 
   /**
-   * MyCourseCardResult 도메인 모델을 MyCourseCardResponse DTO로 변환합니다.
+   * 코스 카드 조회 결과를 회원 API 응답으로 변환한다.
    *
    * @param result 내 코스 카드 결과 모델
    * @return 내 코스 카드 응답 DTO
