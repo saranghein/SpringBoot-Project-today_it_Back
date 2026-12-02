@@ -1,10 +1,16 @@
 package com.todayit.place.ingestion.service;
 
 import com.todayit.place.ingestion.batch.PlaceCollectionBatchService;
+import com.todayit.place.ingestion.batch.PlaceCollectionBatchService.Result;
+import com.todayit.place.ingestion.config.PlaceScheduleProperties;
 import com.todayit.place.ingestion.config.PlaceUpsertProperties;
 import com.todayit.place.ingestion.service.model.PlaceIngestionResult;
 import com.todayit.place.raw.config.RawCollectionProperties;
 import com.todayit.place.raw.service.TourApiCollectionPlanService;
+import com.todayit.place.raw.service.command.TourApiCollectionScope;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -25,6 +31,7 @@ public class PlaceScheduledJobService {
   private final PlaceCollectionBatchService batch;
   private final RawCollectionProperties collectionProperties;
   private final PlaceUpsertProperties upsertProperties;
+  private final PlaceScheduleProperties schedule;
 
   /** 정기 실행할 작업의 종류입니다. 두 작업은 같은 세션 잠금을 공유합니다. */
   public enum JobType {
@@ -40,6 +47,7 @@ public class PlaceScheduledJobService {
    * @param batch 재개 가능한 수집·적재 작업
    * @param collectionProperties 수집 대상과 페이지 크기
    * @param upsertProperties 적재 묶음 크기
+   * @param schedule 증분 시작일과 실행 시간대
    */
   public PlaceScheduledJobService(
       PlaceJobLock lock,
@@ -48,7 +56,8 @@ public class PlaceScheduledJobService {
       PlaceIngestionService ingestion,
       PlaceCollectionBatchService batch,
       RawCollectionProperties collectionProperties,
-      PlaceUpsertProperties upsertProperties) {
+      PlaceUpsertProperties upsertProperties,
+      PlaceScheduleProperties schedule) {
     this.lock = lock;
     this.history = history;
     this.collection = collection;
@@ -56,6 +65,7 @@ public class PlaceScheduledJobService {
     this.batch = batch;
     this.collectionProperties = collectionProperties;
     this.upsertProperties = upsertProperties;
+    this.schedule = schedule;
   }
 
   /**
@@ -74,7 +84,7 @@ public class PlaceScheduledJobService {
   }
 
   /**
-   * 전체 수집이 조기 중단 없이 반환되면 성공 원본을 적재합니다. 개별 수집 실패가 있으면 적재 후에도 작업을 실패로 기록합니다. 이력 저장 오류는 호출자에게 전파합니다.
+   * 수집과 적재를 실행하고 반환된 결과와 실패를 이력에 기록한다.
    *
    * @param type 잠금을 획득한 작업
    */
@@ -85,11 +95,17 @@ public class PlaceScheduledJobService {
     String stage = type == JobType.COLLECT_AND_INGEST ? "COLLECTION_ERROR" : "INGESTION_ERROR";
     try {
       if (type == JobType.COLLECT_AND_INGEST) {
-        var result =
-            batch.run(
-                collection.findScopes(collectionProperties),
-                collectionProperties.limit(),
-                upsertProperties.limit());
+        List<TourApiCollectionScope> scopes = collection.findScopes(collectionProperties);
+        Result result =
+            schedule.incrementalStartDate() == null
+                ? batch.run(scopes, collectionProperties.limit(), upsertProperties.limit())
+                : batch.runIncremental(
+                    scopes,
+                    collectionProperties.limit(),
+                    upsertProperties.limit(),
+                    schedule.incrementalStartDate(),
+                    LocalDate.now(ZoneId.of(schedule.zone())).minusDays(1),
+                    schedule.incrementalOverlapDays());
         ingested = result.ingestion();
         errorCode = result.errorCode();
         stage = "HISTORY_ERROR";

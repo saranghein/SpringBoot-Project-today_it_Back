@@ -149,6 +149,24 @@ class PlaceDataSourceTest {
     assertThat(calls.get()).isEqualTo(1);
   }
 
+  @Test
+  @DisplayName("수정일이 있으면 지역 필터와 함께 표출 장소 동기화 목록을 조회한다")
+  void tourFetchesVisibleChangesByModificationDate() {
+    // given
+    responseBody.set(
+        tourPage("[{\"contentid\":\"12\",\"modifiedtime\":\"20261130120000\"}]", 1, 1, 1));
+    Map<String, String> filters = Map.of("lDongRegnCd", "11", "modifiedtime", "20261130");
+
+    // when
+    SourcePage result = tour.fetchPage(page(Component.BASIC, "", 1, filters));
+
+    // then
+    assertThat(requestedUri.get().getPath()).isEqualTo("/areaBasedSyncList2");
+    assertThat(requestedUri.get().getQuery())
+        .contains("modifiedtime=20261130", "showflag=1", "lDongRegnCd=11");
+    assertThat(result.items().getFirst().payloadJson()).contains("20261130120000");
+  }
+
   /** 이어받은 cursor로 다음 페이지를 조회하고 마지막 페이지에서 종료하는지 검증합니다. */
   @Test
   void resumedPageUsesRequestedCursorAndTerminates() {

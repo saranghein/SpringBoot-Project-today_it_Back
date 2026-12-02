@@ -106,6 +106,62 @@ class ExternalPlaceRawRepositoryTest {
   }
 
   @Test
+  @DisplayName("성공 원본 내용이 바뀌면 다시 적재 대상으로 잡고 등록된 저장 실패는 분리한다")
+  void onlyChangedUnqueuedSuccessfulRawReturnsToPendingIngestion() {
+    // given
+    service.saveSuccess("TOUR_API", "001", PAYLOAD, FIRST);
+    service.saveSuccess("TOUR_API", "002", PAYLOAD, FIRST);
+    long applied = repository.findByProviderAndSourceId("TOUR_API", "001").orElseThrow().getId();
+    long queued = repository.findByProviderAndSourceId("TOUR_API", "002").orElseThrow().getId();
+    jdbc.update(
+        "UPDATE external_place_raw SET ingestion_status = 'APPLIED' WHERE external_place_raw_id = ?",
+        applied);
+    jdbc.update(
+        "INSERT INTO place_ingestion_failure (external_place_raw_id, error_code) VALUES (?, ?)",
+        queued,
+        "DATA_ACCESS");
+    String changed = PAYLOAD.replace("\"common\":[]", "\"common\":[{\"title\":\"새 이름\"}]");
+
+    // when
+    service.saveSuccess("TOUR_API", "001", PAYLOAD, FIRST.plusSeconds(1));
+    List<RawPlaceSnapshot> unchanged =
+        queryService.findIngestionPendingAfter("TOUR_API", 0, queued, 10);
+    service.saveSuccess("TOUR_API", "001", changed, FIRST.plusSeconds(2));
+    List<RawPlaceSnapshot> pending =
+        queryService.findIngestionPendingAfter("TOUR_API", 0, queued, 10);
+
+    // then
+    assertThat(unchanged).isEmpty();
+    assertThat(pending).extracting(RawPlaceSnapshot::rawId).containsExactly(applied);
+    assertThat(pending.getFirst().payloadJson()).contains("새 이름");
+  }
+
+  @Test
+  @DisplayName("증분 작업 중단 사이에 더 최신 원본을 확보하면 이전 목록의 상세를 재조회하지 않는다")
+  void keepsNewerRawCollectedWhileIncrementalJobWasStopped() {
+    // given
+    long jobInstanceId = insertJobInstance();
+    service.registerChangedTargets(
+        jobInstanceId,
+        "TOUR_API",
+        List.of(
+            new SourceItem("001", "{\"contentid\":\"001\",\"modifiedtime\":\"20261130120000\"}")));
+    String newer =
+        PAYLOAD.replace(
+            "\"contentid\":\"001\"", "\"contentid\":\"001\",\"modifiedtime\":\"20261201120000\"");
+    service.saveSuccess("TOUR_API", "001", newer, FIRST);
+
+    // when
+    service.restoreIncrementalTargets(jobInstanceId, "TOUR_API");
+
+    // then
+    assertThat(queryService.findPendingTargets(jobInstanceId, "TOUR_API", 10)).isEmpty();
+    assertThat(targetStatus(jobInstanceId)).isEqualTo("COMPLETED");
+    assertThat(repository.findByProviderAndSourceId("TOUR_API", "001").orElseThrow().getPayload())
+        .contains("20261201120000");
+  }
+
+  @Test
   @DisplayName("상세 수집 원본과 대상 완료 상태를 함께 저장한다")
   void commitsRawPlaceAndTargetCompletionTogether() {
     // given

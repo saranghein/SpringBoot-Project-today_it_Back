@@ -18,6 +18,7 @@ import tools.jackson.databind.node.IntNode;
 /** TourAPI KorService2의 지역 기반 장소 목록과 contentid별 상세 원본을 조회합니다. 지역 코드 목록은 수집하지 않습니다. */
 public final class TourApiPlaceDataSource implements PlaceDataSource {
 
+  private static final String MODIFIED_DATE = "modifiedtime";
   private static final Set<String> LIST_FILTERS =
       Set.of(
           "lDongRegnCd",
@@ -25,7 +26,8 @@ public final class TourApiPlaceDataSource implements PlaceDataSource {
           "lclsSystm1",
           "lclsSystm2",
           "lclsSystm3",
-          "contentTypeId");
+          "contentTypeId",
+          MODIFIED_DATE);
   private final PlaceSourceHttpClient http;
   private final String mobileApp;
 
@@ -66,12 +68,20 @@ public final class TourApiPlaceDataSource implements PlaceDataSource {
       throw new PlaceSourceException(Reason.UNSUPPORTED);
     }
     SourceResponses.validateFilters(request.filters(), LIST_FILTERS);
+    String modifiedDate = request.filters().get(MODIFIED_DATE);
+    if (modifiedDate != null && !modifiedDate.matches("[0-9]{8}")) {
+      throw new PlaceSourceException(Reason.INVALID_REQUEST);
+    }
     Map<String, String> parameters = common();
     parameters.putAll(request.filters());
     parameters.put("pageNo", Integer.toString(SourceResponses.pageNumber(request.cursor())));
     parameters.put("numOfRows", Integer.toString(request.pageSize()));
     parameters.put("arrange", "C");
-    JsonNode body = responseBody("/areaBasedList2", parameters);
+    if (modifiedDate != null) {
+      parameters.put("showflag", "1");
+    }
+    JsonNode body =
+        responseBody(modifiedDate == null ? "/areaBasedList2" : "/areaBasedSyncList2", parameters);
     JsonNode rows = body.path("items").path("item");
     long reportedRows = SourceResponses.nonNegativeNumber(body.path("numOfRows"));
     if (reportedRows != request.pageSize() && reportedRows != SourceResponses.rows(rows).size()) {

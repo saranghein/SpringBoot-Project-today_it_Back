@@ -8,6 +8,7 @@ import com.todayit.place.raw.service.ExternalPlaceRawQueryService;
 import com.todayit.place.raw.service.TourApiPlaceNormalizationService;
 import com.todayit.place.raw.service.model.PlaceNormalizationResult;
 import com.todayit.place.raw.service.model.PlaceNormalizationResult.Status;
+import com.todayit.place.raw.service.model.RawIngestionStatus;
 import com.todayit.place.raw.service.model.RawPlaceSnapshot;
 import java.util.List;
 import org.slf4j.Logger;
@@ -20,7 +21,7 @@ import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 성공 원본 조회·정제·장소별 커밋을 조정합니다. 원본은 읽기만 하며 외부 공급원은 호출하지 않습니다. */
+/** 성공 원본 조회·정제·장소별 반영을 조정한다. 외부 공급원은 호출하지 않는다. */
 @Service
 @ConditionalOnProperty(name = "todayit.place.upsert.enabled", havingValue = "true")
 public class PlaceIngestionService {
@@ -76,13 +77,31 @@ public class PlaceIngestionService {
    */
   @Transactional(propagation = Propagation.NEVER)
   public PlaceIngestionResult ingestAllTourApi(int batchSize) {
+    return ingestInOrder(batchSize, false);
+  }
+
+  /**
+   * 성공 원본 중 새로 반영할 원본만 같은 정제·저장 로직으로 처리한다.
+   *
+   * @param batchSize 원본 조회 묶음 크기, 1~10
+   * @return 커밋 성공·보류·실패 집계
+   */
+  @Transactional(propagation = Propagation.NEVER)
+  public PlaceIngestionResult ingestChangedTourApi(int batchSize) {
+    return ingestInOrder(batchSize, true);
+  }
+
+  private PlaceIngestionResult ingestInOrder(int batchSize, boolean pendingOnly) {
     validateLimit(batchSize);
     long upperBound = rawQueryService.findSucceededUpperBound("TOUR_API");
     long afterId = 0;
     PlaceIngestionResult total = new PlaceIngestionResult(0, 0, 0, 0, 0, 0);
     while (afterId < upperBound) {
       List<RawPlaceSnapshot> snapshots =
-          rawQueryService.findSucceededAfter("TOUR_API", afterId, upperBound, batchSize);
+          pendingOnly
+              ? rawQueryService.findIngestionPendingAfter(
+                  "TOUR_API", afterId, upperBound, batchSize)
+              : rawQueryService.findSucceededAfter("TOUR_API", afterId, upperBound, batchSize);
       if (snapshots.isEmpty()) {
         break;
       }
@@ -188,15 +207,18 @@ public class PlaceIngestionService {
     int failed = 0;
     for (RawPlaceSnapshot snapshot : snapshots) {
       PlaceNormalizationResult normalized = normalizer.normalize(snapshot);
-      if (normalized.status() == Status.EXCLUDED) {
-        excluded++;
-        continue;
-      }
-      if (normalized.status() == Status.REVIEW_REQUIRED) {
-        reviewRequired++;
-        continue;
-      }
       try {
+        if (normalized.status() == Status.EXCLUDED) {
+          commandService.recordNormalizationStatus(snapshot.rawId(), RawIngestionStatus.EXCLUDED);
+          excluded++;
+          continue;
+        }
+        if (normalized.status() == Status.REVIEW_REQUIRED) {
+          commandService.recordNormalizationStatus(
+              snapshot.rawId(), RawIngestionStatus.REVIEW_REQUIRED);
+          reviewRequired++;
+          continue;
+        }
         PlaceUpsertResult result = commandService.upsert(normalized);
         switch (result.status()) {
           // Spring의 별도 저장 Bean이 반환된 시점에는 해당 장소 트랜잭션의 커밋이 완료됐습니다.

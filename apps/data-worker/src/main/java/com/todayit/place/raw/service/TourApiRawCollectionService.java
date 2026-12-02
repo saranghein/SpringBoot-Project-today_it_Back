@@ -15,11 +15,16 @@ import com.todayit.place.raw.service.command.TourApiCollectionScope;
 import com.todayit.place.raw.service.model.RawCollectionResult;
 import com.todayit.place.raw.service.model.RawRetryTarget;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -36,6 +41,7 @@ public class TourApiRawCollectionService {
 
   private static final Logger LOG = LoggerFactory.getLogger(TourApiRawCollectionService.class);
   private static final SourceKey SOURCE = new SourceKey("TOUR_API", "kor-service2");
+  private static final Pattern MODIFICATION_TIME = Pattern.compile("[0-9]{8}([0-9]{6})?");
   private final PlaceDataSourceRegistry registry;
   private final ExternalPlaceRawCommandService commandService;
   private final ExternalPlaceRawQueryService queryService;
@@ -147,7 +153,7 @@ public class TourApiRawCollectionService {
           walkPages(
               source,
               pageSize,
-              scope,
+              scope.filters(),
               page -> {
                 progress.pages++;
                 for (SourceItem item : page.items()) {
@@ -204,12 +210,84 @@ public class TourApiRawCollectionService {
       walkPages(
           source,
           pageSize,
-          scope,
+          scope.filters(),
           page -> {
             commandService.registerTargets(jobInstanceId, SOURCE.provider(), page.items());
             return true;
           });
     }
+  }
+
+  /**
+   * 고정한 날짜 범위에서 상세 수집이 필요한 표출 장소를 등록한다.
+   *
+   * @param jobInstanceId 배치 작업 인스턴스 ID
+   * @param pageSize 목록 페이지 크기
+   * @param scopes 수집 범위
+   * @param fromDates 수집 범위 순서대로 지정한 시작일
+   * @param through 수집할 마지막 날짜
+   */
+  @Transactional(propagation = Propagation.NEVER)
+  public void prepareIncrementalTargets(
+      long jobInstanceId,
+      int pageSize,
+      List<TourApiCollectionScope> scopes,
+      List<LocalDate> fromDates,
+      LocalDate through) {
+    PlaceDataSource source = registry.get(SOURCE);
+    commandService.resetTargetList(jobInstanceId, SOURCE.provider());
+    for (int index = 0; index < scopes.size(); index++) {
+      TourApiCollectionScope scope = scopes.get(index);
+      LocalDate from = fromDates.get(index);
+      if (from.isAfter(through)) {
+        continue;
+      }
+      logScope(scope);
+      // 지정일 응답과 지정일 이후 응답을 모두 처리하기 위해 전날부터 날짜별로 조회한다.
+      for (LocalDate date = from.minusDays(1); !date.isAfter(through); date = date.plusDays(1)) {
+        LocalDate requested = date;
+        Map<String, String> filters = new LinkedHashMap<>(scope.filters());
+        filters.put("modifiedtime", requested.format(DateTimeFormatter.BASIC_ISO_DATE));
+        walkPages(
+            source,
+            pageSize,
+            filters,
+            page -> {
+              List<SourceItem> candidates =
+                  page.items().stream()
+                      .filter(item -> inIncrementalWindow(item, requested, from, through))
+                      .toList();
+              commandService.registerChangedTargets(jobInstanceId, SOURCE.provider(), candidates);
+              return true;
+            });
+      }
+    }
+  }
+
+  private boolean inIncrementalWindow(
+      SourceItem item, LocalDate requested, LocalDate from, LocalDate through) {
+    String value = read(item.payloadJson()).path("modifiedtime").asText();
+    if (!MODIFICATION_TIME.matcher(value).matches()) {
+      throw new PlaceSourceException(Reason.INVALID_RESPONSE);
+    }
+    try {
+      LocalDate modified = LocalDate.parse(value.substring(0, 8), DateTimeFormatter.BASIC_ISO_DATE);
+      if (modified.isBefore(requested)) {
+        throw new PlaceSourceException(Reason.INVALID_RESPONSE);
+      }
+      return !modified.isBefore(from) && !modified.isAfter(through);
+    } catch (DateTimeParseException exception) {
+      throw new PlaceSourceException(Reason.INVALID_RESPONSE);
+    }
+  }
+
+  /**
+   * 증분 작업의 완료 상세는 유지하고 남은 실패를 다시 대기로 돌린다.
+   *
+   * @param jobInstanceId 배치 작업 인스턴스 ID
+   */
+  public void restoreIncrementalTargets(long jobInstanceId) {
+    commandService.restoreIncrementalTargets(jobInstanceId, SOURCE.provider());
   }
 
   /**
@@ -276,7 +354,7 @@ public class TourApiRawCollectionService {
   private boolean walkPages(
       PlaceDataSource source,
       int pageSize,
-      TourApiCollectionScope scope,
+      Map<String, String> filters,
       Predicate<SourcePage> handlePage) {
     HashSet<String> cursors = new HashSet<String>();
     HashSet<String> sourceIds = new HashSet<String>();
@@ -287,8 +365,7 @@ public class TourApiRawCollectionService {
         throw new PlaceSourceException(Reason.INVALID_RESPONSE);
       }
       SourcePage page =
-          source.fetchPage(
-              new SourcePageRequest(Component.BASIC, cursor, pageSize, scope.filters()));
+          source.fetchPage(new SourcePageRequest(Component.BASIC, cursor, pageSize, filters));
       if (expectedTotal < 0) {
         expectedTotal = page.totalCount();
       }

@@ -64,7 +64,7 @@ public interface PlaceDataSource {
   }
 
   /**
-   * 공급원마다 다른 수집 능력을 표현합니다. 증분 조회는 현재 지원하지 않습니다.
+   * 공급원마다 다른 목록·상세 조회 능력을 표현한다.
    *
    * @param pagedComponents 페이지 수집 가능한 구성 요소
    * @param individualComponents ID 조회 가능한 구성 요소

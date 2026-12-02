@@ -30,6 +30,7 @@ import com.todayit.place.client.external.PlaceSourceException;
 import com.todayit.place.client.external.PlaceSourceException.Reason;
 import com.todayit.place.client.external.tourapi.TourApiRequestBudget;
 import com.todayit.place.ingestion.batch.PlaceCollectionBatchService;
+import com.todayit.place.ingestion.batch.PlaceCollectionBatchService.Result;
 import com.todayit.place.ingestion.service.PlaceScheduledJobService.JobType;
 import com.todayit.place.ingestion.service.model.PlaceIngestionResult;
 import com.todayit.place.raw.config.RawCollectionProperties;
@@ -37,6 +38,7 @@ import com.todayit.place.raw.config.TourApiRawCollectionRunner;
 import com.todayit.place.raw.service.PlaceNormalizationQueryService;
 import com.todayit.place.raw.service.TourApiCollectionPlanService;
 import com.todayit.place.raw.service.TourApiRawCollectionService;
+import com.todayit.place.raw.service.command.TourApiCollectionScope;
 import com.todayit.place.raw.service.model.RawCollectionResult;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -131,7 +133,83 @@ class PlaceScheduledJobPostgresTest {
     jdbc.update("DELETE FROM place_job_run");
     jdbc.execute("TRUNCATE TABLE batch_job_instance CASCADE");
     jdbc.update("DELETE FROM external_place_raw");
+    jdbc.update("DELETE FROM place_collection_checkpoint");
     jdbc.update("DELETE FROM tour_api_daily_usage");
+  }
+
+  @ParameterizedTest
+  @CsvSource({"TRANSIENT,PARTIAL_FAILURE,FAILED", "BUDGET_EXHAUSTED,COLLECTION_STOPPED,STOPPED"})
+  @DisplayName("증분 상세 실패는 기준점을 유지하고 같은 날짜 범위에서 실패 건만 재개한다")
+  void resumesFailedIncrementalDetailsWithoutRecollectingCompletedPlaces(
+      Reason failure, String expectedError, String initialStatus) {
+    // given
+    LocalDate date = LocalDate.of(2026, 11, 30);
+    Instant time = Instant.parse("2026-11-30T00:00:00Z");
+    TourApiCollectionScope scope = new TourApiCollectionScope("11", "110", "12");
+    PlaceDataSource source = mock(PlaceDataSource.class);
+    when(sources.get(new SourceKey("TOUR_API", "kor-service2"))).thenReturn(source);
+    List<SourceItem> items =
+        List.of(
+            new SourceItem(
+                "001",
+                "{\"contentid\":\"001\",\"contenttypeid\":\"12\",\"title\":\"장소\",\"modifiedtime\":\"20261130120000\"}"),
+            new SourceItem(
+                "002",
+                "{\"contentid\":\"002\",\"contenttypeid\":\"12\",\"title\":\"장소\",\"modifiedtime\":\"20261130120000\"}"));
+    when(source.fetchPage(any())).thenReturn(new SourcePage(items, "", items.size(), time));
+    AtomicBoolean failing = new AtomicBoolean(true);
+    when(source.fetchComponent(any()))
+        .thenAnswer(
+            call -> {
+              SourceComponentRequest request = call.getArgument(0);
+              if (request.sourceId().equals("002") && failing.get()) {
+                throw new PlaceSourceException(failure);
+              }
+              String payload =
+                  request.component() == Component.IMAGES
+                      ? "[]"
+                      : "[{\"contentid\":\"%s\",\"title\":\"장소\"}]".formatted(request.sourceId());
+              return new SourceComponent(request.sourceId(), request.component(), payload, time);
+            });
+    when(ingestion.ingestChangedTourApi(10)).thenReturn(new PlaceIngestionResult(2, 2, 0, 0, 0, 0));
+
+    // when
+    Result failed = batch.runIncremental(List.of(scope), 10, 10, date, date, 1);
+    List<LocalDate> before = checkpointDates();
+    failing.set(false);
+    Result resumed = batch.runIncremental(List.of(scope), 10, 10, date, date.plusDays(1), 1);
+    List<LocalDate> afterResume = checkpointDates();
+    when(source.fetchPage(any()))
+        .thenAnswer(
+            call -> {
+              PlaceDataSource.SourcePageRequest request = call.getArgument(0);
+              return request.filters().get("modifiedtime").equals("20261201")
+                  ? new SourcePage(List.of(), "", 0, time)
+                  : new SourcePage(items, "", items.size(), time);
+            });
+    Result nextRun = batch.runIncremental(List.of(scope), 10, 10, date, date.plusDays(1), 1);
+
+    // then
+    assertThat(failed.errorCode()).isEqualTo(expectedError);
+    assertThat(before).isEmpty();
+    assertThat(resumed.collection()).isEqualTo(new RawCollectionResult(2, 2, 0));
+    assertThat(afterResume).containsExactly(date);
+    assertThat(nextRun.collection()).isEqualTo(new RawCollectionResult(0, 0, 0));
+    assertThat(checkpointDates()).containsExactly(date.plusDays(1));
+    assertThat(
+            jdbc.queryForList(
+                "SELECT status FROM batch_job_execution ORDER BY job_execution_id", String.class))
+        .containsExactly(initialStatus, "COMPLETED", "COMPLETED");
+    verify(source, times(5)).fetchPage(any());
+    verify(source, times(Component.values().length))
+        .fetchComponent(argThat(request -> request.sourceId().equals("001")));
+    verify(ingestion, times(2)).ingestChangedTourApi(10);
+  }
+
+  private List<LocalDate> checkpointDates() {
+    return jdbc.query(
+        "SELECT collected_through FROM place_collection_checkpoint",
+        (row, index) -> row.getObject("collected_through", LocalDate.class));
   }
 
   @Test

@@ -4,7 +4,9 @@ import com.todayit.place.ingestion.config.PlaceUpsertProperties;
 import com.todayit.place.ingestion.repository.PlaceSourceRepository;
 import com.todayit.place.ingestion.service.model.PlaceUpsertResult;
 import com.todayit.place.ingestion.service.model.PlaceUpsertResult.Status;
+import com.todayit.place.raw.service.ExternalPlaceRawCommandService;
 import com.todayit.place.raw.service.model.PlaceNormalizationResult;
+import com.todayit.place.raw.service.model.RawIngestionStatus;
 import com.todayit.place.service.model.NormalizedPlace;
 import java.util.Optional;
 import org.slf4j.Logger;
@@ -24,19 +26,23 @@ public class PlaceUpsertCommandService {
   private final PlaceRegionQueryService regionQueryService;
   private final PlaceSourceRepository repository;
   private final PlaceIngestionFailureService failureService;
+  private final ExternalPlaceRawCommandService rawCommand;
 
   /**
    * @param regionQueryService 시도·시군구 코드로 실제 지역 ID를 찾는 조회 구현
    * @param repository 원천 식별자 기반 멱등 저장 구현
    * @param failureService 반영 성공과 함께 실패 목록을 해소할 서비스
+   * @param rawCommand 원본 반영 상태 기록
    */
   public PlaceUpsertCommandService(
       PlaceRegionQueryService regionQueryService,
       PlaceSourceRepository repository,
-      PlaceIngestionFailureService failureService) {
+      PlaceIngestionFailureService failureService,
+      ExternalPlaceRawCommandService rawCommand) {
     this.regionQueryService = regionQueryService;
     this.repository = repository;
     this.failureService = failureService;
+    this.rawCommand = rawCommand;
   }
 
   /**
@@ -59,6 +65,7 @@ public class PlaceUpsertCommandService {
     Optional<Integer> regionId =
         regionQueryService.findRegionId(place.sidoCode(), place.sigunguCode());
     if (regionId.isEmpty()) {
+      rawCommand.recordIngestionStatus(result.rawId(), RawIngestionStatus.REGION_NOT_FOUND);
       LOG.info("PLACE_UPSERT_DEFERRED 장소 적재 보류 공급원=TOUR_API 사유=지역 미등록");
       return new PlaceUpsertResult(result.sourceId(), Status.REGION_NOT_FOUND, null);
     }
@@ -70,7 +77,19 @@ public class PlaceUpsertCommandService {
       throw new IllegalStateException("장소 저장 구현이 유효하지 않은 ID를 반환했습니다.");
     }
     failureService.clearFailure(result.rawId());
+    rawCommand.recordIngestionStatus(result.rawId(), RawIngestionStatus.APPLIED);
     LOG.debug("PLACE_UPSERT_STAGED 장소 저장 처리 완료 공급원=TOUR_API 커밋 대기");
     return new PlaceUpsertResult(result.sourceId(), Status.APPLIED, placeId);
+  }
+
+  /**
+   * 서비스 저장 없이 종료한 정제 결과를 원본에 기록한다.
+   *
+   * @param rawId 원본 PK
+   * @param status 정제 제외 또는 검수 상태
+   */
+  @Transactional
+  public void recordNormalizationStatus(long rawId, RawIngestionStatus status) {
+    rawCommand.recordIngestionStatus(rawId, status);
   }
 }

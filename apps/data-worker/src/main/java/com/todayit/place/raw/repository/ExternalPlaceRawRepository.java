@@ -72,6 +72,52 @@ public interface ExternalPlaceRawRepository extends JpaRepository<ExternalPlaceR
       Pageable pageable);
 
   /**
+   * 아직 처리하지 않은 성공 원본을 조회한다. 저장 실패가 기록된 원본은 기존 재처리 작업에 맡긴다.
+   *
+   * @param provider 공급원 코드
+   * @param afterId 직전 묶음의 마지막 ID
+   * @param upperBound 이번 실행의 ID 상한
+   * @param limit 최대 조회 건수
+   * @return PK 오름차순의 반영 대기 원본
+   */
+  @Query(
+      value =
+          """
+          SELECT raw.* FROM external_place_raw raw
+          WHERE raw.provider = :provider AND raw.status = 'SUCCESS'
+            AND raw.ingestion_status = 'PENDING'
+            AND raw.external_place_raw_id > :afterId AND raw.external_place_raw_id <= :upperBound
+            AND NOT EXISTS (
+                SELECT 1 FROM place_ingestion_failure failure
+                WHERE failure.external_place_raw_id = raw.external_place_raw_id
+            )
+          ORDER BY raw.external_place_raw_id
+          LIMIT :limit
+          """,
+      nativeQuery = true)
+  List<ExternalPlaceRaw> findIngestionPendingAfter(
+      @Param("provider") String provider,
+      @Param("afterId") long afterId,
+      @Param("upperBound") long upperBound,
+      @Param("limit") int limit);
+
+  /**
+   * 현재 성공 원본의 반영 결과를 기록한다.
+   *
+   * @param rawId 성공 원본의 PK
+   * @param status 반영 결과 또는 보류 상태
+   */
+  @Modifying
+  @Query(
+      value =
+          """
+          UPDATE external_place_raw SET ingestion_status = :status
+          WHERE external_place_raw_id = :rawId AND status = 'SUCCESS'
+          """,
+      nativeQuery = true)
+  void updateIngestionStatus(@Param("rawId") long rawId, @Param("status") String status);
+
+  /**
    * 성공 원본을 교체하며 이전 실패 분류를 지웁니다.
    *
    * @param provider 공급원 코드
@@ -86,7 +132,10 @@ public interface ExternalPlaceRawRepository extends JpaRepository<ExternalPlaceR
       INSERT INTO external_place_raw (provider, source_id, payload, status, collected_at, updated_at)
       VALUES (:provider, :sourceId, CAST(:payload AS jsonb), 'SUCCESS', :collectedAt, CURRENT_TIMESTAMP)
       ON CONFLICT (provider, source_id) DO UPDATE
-      SET payload = EXCLUDED.payload, status = 'SUCCESS', error_code = NULL,
+      SET ingestion_status = CASE
+              WHEN external_place_raw.payload IS DISTINCT FROM EXCLUDED.payload THEN 'PENDING'
+              ELSE external_place_raw.ingestion_status END,
+          payload = EXCLUDED.payload, status = 'SUCCESS', error_code = NULL,
           collected_at = EXCLUDED.collected_at, updated_at = CURRENT_TIMESTAMP
       """,
       nativeQuery = true)

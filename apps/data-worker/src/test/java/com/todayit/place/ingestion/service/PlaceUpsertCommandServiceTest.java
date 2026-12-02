@@ -12,14 +12,17 @@ import static org.mockito.Mockito.when;
 
 import com.todayit.place.ingestion.repository.PlaceSourceRepository;
 import com.todayit.place.ingestion.service.model.PlaceUpsertResult;
+import com.todayit.place.raw.service.ExternalPlaceRawCommandService;
 import com.todayit.place.raw.service.model.PlaceNormalizationResult;
 import com.todayit.place.raw.service.model.PlaceNormalizationResult.Status;
+import com.todayit.place.raw.service.model.RawIngestionStatus;
 import com.todayit.place.service.model.NormalizedPlace;
 import com.todayit.place.service.model.NormalizedPlace.Category;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
@@ -28,8 +31,11 @@ class PlaceUpsertCommandServiceTest {
 
   private final PlaceRegionQueryService regions = mock(PlaceRegionQueryService.class);
   private final PlaceSourceRepository repository = mock(PlaceSourceRepository.class);
+  private final ExternalPlaceRawCommandService rawCommand =
+      mock(ExternalPlaceRawCommandService.class);
   private final PlaceUpsertCommandService service =
-      new PlaceUpsertCommandService(regions, repository, mock(PlaceIngestionFailureService.class));
+      new PlaceUpsertCommandService(
+          regions, repository, mock(PlaceIngestionFailureService.class), rawCommand);
 
   /** 명시적으로 활성화하지 않으면 장소 저장 기능이 등록되지 않는지 검증합니다. */
   @Test
@@ -75,18 +81,22 @@ class PlaceUpsertCommandServiceTest {
     verifyNoInteractions(repository);
   }
 
-  /** 공급원·원천 ID와 조회한 지역 ID를 원자적 저장 계약에 전달하는지 검증합니다. */
   @Test
+  @DisplayName("장소를 저장하고 같은 처리에서 원본의 반영 완료를 기록한다")
   void passesProviderIdentityAndResolvedRegionToAtomicStorageContract() {
+    // given
     when(regions.findRegionId("11", "110")).thenReturn(Optional.of(7));
     when(repository.upsert(anyString(), anyString(), anyInt(), any())).thenReturn(23);
     PlaceNormalizationResult input = normalized();
 
+    // when
     PlaceUpsertResult result = service.upsert(input);
 
+    // then
     assertThat(result.placeId()).isEqualTo(23);
     assertThat(result.status()).isEqualTo(PlaceUpsertResult.Status.APPLIED);
     verify(repository).upsert("TOUR_API", "001", 7, input.place());
+    verify(rawCommand).recordIngestionStatus(input.rawId(), RawIngestionStatus.APPLIED);
   }
 
   /** 양수가 아닌 지역 ID를 실제 저장 전에 거부하는지 검증합니다. */

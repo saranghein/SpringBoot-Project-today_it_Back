@@ -2,6 +2,7 @@ package com.todayit.place.ingestion.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -12,6 +13,7 @@ import com.todayit.place.ingestion.service.PlaceScheduledJobService.JobType;
 import com.todayit.place.raw.config.NationwideCollectionProperties;
 import com.todayit.place.raw.config.RawCollectionProperties;
 import java.util.List;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
@@ -21,7 +23,7 @@ class PlaceScheduleConfigurationTest {
   private final PlaceJobHistoryService history = mock(PlaceJobHistoryService.class);
   private final PlaceScheduledJobService jobs = mock(PlaceScheduledJobService.class);
   private final PlaceScheduleProperties schedule =
-      new PlaceScheduleProperties(true, "0 0 3 * * *", "0 0 */6 * * *", "Asia/Seoul");
+      new PlaceScheduleProperties(true, "0 0 3 * * *", "0 0 */6 * * *", "Asia/Seoul", null, 1);
 
   /** 켜지 않은 설정이 스케줄러와 작업을 등록하지 않는지 확인합니다. */
   @Test
@@ -101,26 +103,37 @@ class PlaceScheduleConfigurationTest {
     verifyNoInteractions(history, jobs);
   }
 
-  /** 잘못된 cron·시간대·전체 작업 비활성 설정을 시작 전에 거부하는지 확인합니다. */
   @Test
+  @DisplayName("잘못된 일정과 증분 중복 조회 기간을 시작 전에 거부한다")
   void invalidClockSettingsFailBeforeDatabase() {
-    for (PlaceScheduleProperties invalid :
+    // given
+    List<PlaceScheduleProperties> invalidSettings =
         List.of(
-            new PlaceScheduleProperties(true, "bad", "-", "Asia/Seoul"),
-            new PlaceScheduleProperties(true, "-", "-", "Asia/Seoul"),
-            new PlaceScheduleProperties(true, "0 0 3 * * *", "-", "bad-zone"))) {
-      assertThatThrownBy(
-              () ->
-                  new PlaceScheduleConfiguration(
-                      invalid,
-                      collection(false),
-                      new NationwideCollectionProperties(false, List.of()),
-                      upsert(true, false),
-                      true,
-                      history,
-                      jobs))
-          .isInstanceOf(RuntimeException.class);
-    }
+            new PlaceScheduleProperties(true, "bad", "-", "Asia/Seoul", null, 1),
+            new PlaceScheduleProperties(true, "-", "-", "Asia/Seoul", null, 1),
+            new PlaceScheduleProperties(true, "0 0 3 * * *", "-", "bad-zone", null, 1),
+            new PlaceScheduleProperties(true, "0 0 3 * * *", "-", "Asia/Seoul", null, 0));
+
+    // when
+    List<Throwable> failures =
+        invalidSettings.stream()
+            .map(
+                invalid ->
+                    catchThrowable(
+                        () ->
+                            new PlaceScheduleConfiguration(
+                                invalid,
+                                collection(false),
+                                new NationwideCollectionProperties(false, List.of()),
+                                upsert(true, false),
+                                true,
+                                history,
+                                jobs)))
+            .toList();
+
+    // then
+    assertThat(failures)
+        .allSatisfy(failure -> assertThat(failure).isInstanceOf(RuntimeException.class));
     verifyNoInteractions(history, jobs);
   }
 

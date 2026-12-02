@@ -44,6 +44,61 @@ public class PlaceCollectionTargetRepository {
   }
 
   /**
+   * 변경된 목록만 수집 대상으로 등록한다. 같은 작업에서 더 최신 목록을 발견하면 대기 대상을 갱신한다.
+   *
+   * @param jobInstanceId 배치 작업 인스턴스 ID
+   * @param provider 공급원 코드
+   * @param item 수정일을 검증한 공급원 목록
+   */
+  public void insertChanged(long jobInstanceId, String provider, SourceItem item) {
+    jdbc.update(
+        """
+        INSERT INTO place_collection_target (job_instance_id, provider, source_id, list_payload)
+        SELECT ?, ?, ?, candidate.payload
+        FROM (VALUES (CAST(? AS jsonb))) AS candidate(payload)
+        WHERE NOT EXISTS (
+            SELECT 1 FROM external_place_raw raw
+            WHERE raw.provider = ? AND raw.source_id = ? AND raw.status = 'SUCCESS'
+              AND raw.payload->'list'->>'modifiedtime' ~ '^[0-9]{8}([0-9]{6})?$'
+              AND (raw.payload->'list'->>'modifiedtime' > candidate.payload->>'modifiedtime'
+                   OR (raw.payload->'list'->>'modifiedtime' = candidate.payload->>'modifiedtime'
+                       AND (length(candidate.payload->>'modifiedtime') = 14
+                            OR raw.payload->'list' = candidate.payload)))
+        )
+        ON CONFLICT (job_instance_id, provider, source_id) DO UPDATE
+        SET list_payload = EXCLUDED.list_payload
+        WHERE place_collection_target.status = 'PENDING'
+          AND EXCLUDED.list_payload->>'modifiedtime' >= place_collection_target.list_payload->>'modifiedtime'
+        """,
+        jobInstanceId, provider, item.sourceId(), item.payloadJson(), provider, item.sourceId());
+  }
+
+  /**
+   * 다른 수집에서 더 최신 원본을 확보한 대상은 완료하고, 남은 상세 실패는 다시 대기로 돌린다.
+   *
+   * @param jobInstanceId 배치 작업 인스턴스 ID
+   * @param provider 공급원 코드
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void restoreIncrementalTargets(long jobInstanceId, String provider) {
+    jdbc.update(
+        """
+        UPDATE place_collection_target target
+        SET status = CASE WHEN EXISTS (
+            SELECT 1 FROM external_place_raw raw
+            WHERE raw.provider = target.provider AND raw.source_id = target.source_id
+              AND raw.status = 'SUCCESS'
+              AND raw.payload->'list'->>'modifiedtime' ~ '^[0-9]{14}$'
+              AND raw.payload->'list'->>'modifiedtime' > target.list_payload->>'modifiedtime'
+        ) THEN 'COMPLETED' ELSE 'PENDING' END
+        WHERE target.job_instance_id = ? AND target.provider = ?
+          AND target.status IN ('PENDING', 'FAILED')
+        """,
+        jobInstanceId,
+        provider);
+  }
+
+  /**
    * 원본 저장 트랜잭션에서 대기 중인 대상만 완료로 변경한다.
    *
    * @param jobInstanceId 배치 작업 인스턴스 ID

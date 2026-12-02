@@ -127,6 +127,23 @@ public class ExternalPlaceRawQueryService {
   }
 
   /**
+   * 고정한 상한까지 순회하며 저장 실패 재처리 목록에 없는 반영 대기 원본을 조회한다.
+   *
+   * @param provider 공급원 코드
+   * @param afterId 직전 묶음의 마지막 ID
+   * @param upperBound 이번 실행의 ID 상한
+   * @param limit 최대 조회 건수
+   * @return 반영 대기 원본의 불변 스냅샷
+   */
+  @Transactional(readOnly = true)
+  public List<RawPlaceSnapshot> findIngestionPendingAfter(
+      String provider, long afterId, long upperBound, int limit) {
+    return repository.findIngestionPendingAfter(provider, afterId, upperBound, limit).stream()
+        .map(this::snapshot)
+        .toList();
+  }
+
+  /**
    * 읽기 트랜잭션이 종료되기 전에 필요한 원본 값만 복사합니다.
    *
    * @param raw 조회한 원본 Entity

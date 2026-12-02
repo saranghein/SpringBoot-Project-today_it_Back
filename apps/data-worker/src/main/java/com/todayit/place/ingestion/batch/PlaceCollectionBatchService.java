@@ -2,18 +2,25 @@ package com.todayit.place.ingestion.batch;
 
 import static com.todayit.place.ingestion.batch.PlaceCollectionBatchConfiguration.COLLECTION_SIZE;
 import static com.todayit.place.ingestion.batch.PlaceCollectionBatchConfiguration.DETAIL_STEP;
+import static com.todayit.place.ingestion.batch.PlaceCollectionBatchConfiguration.FROM_PREFIX;
+import static com.todayit.place.ingestion.batch.PlaceCollectionBatchConfiguration.INCREMENTAL;
 import static com.todayit.place.ingestion.batch.PlaceCollectionBatchConfiguration.INGESTION_RESULT;
 import static com.todayit.place.ingestion.batch.PlaceCollectionBatchConfiguration.INGESTION_SIZE;
 import static com.todayit.place.ingestion.batch.PlaceCollectionBatchConfiguration.INGEST_STEP;
 import static com.todayit.place.ingestion.batch.PlaceCollectionBatchConfiguration.SCOPE_COUNT;
 import static com.todayit.place.ingestion.batch.PlaceCollectionBatchConfiguration.SCOPE_PREFIX;
+import static com.todayit.place.ingestion.batch.PlaceCollectionBatchConfiguration.THROUGH;
+import static com.todayit.place.ingestion.batch.PlaceCollectionBatchConfiguration.TOUR_API;
 
 import com.todayit.place.ingestion.service.model.PlaceIngestionResult;
+import com.todayit.place.raw.repository.PlaceCollectionCheckpointRepository;
 import com.todayit.place.raw.service.TourApiRawCollectionService;
 import com.todayit.place.raw.service.command.TourApiCollectionScope;
 import com.todayit.place.raw.service.model.RawCollectionResult;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.springframework.batch.core.BatchStatus;
 import org.springframework.batch.core.job.Job;
 import org.springframework.batch.core.job.JobExecution;
@@ -34,6 +41,7 @@ public class PlaceCollectionBatchService {
   private final JobRepository jobs;
   private final JobOperator operator;
   private final TourApiRawCollectionService collection;
+  private final PlaceCollectionCheckpointRepository checkpoints;
   private final JsonMapper json;
 
   PlaceCollectionBatchService(
@@ -41,11 +49,13 @@ public class PlaceCollectionBatchService {
       JobRepository jobs,
       JobOperator operator,
       TourApiRawCollectionService collection,
+      PlaceCollectionCheckpointRepository checkpoints,
       JsonMapper json) {
     this.job = job;
     this.jobs = jobs;
     this.operator = operator;
     this.collection = collection;
+    this.checkpoints = checkpoints;
     this.json = json;
   }
 
@@ -60,7 +70,50 @@ public class PlaceCollectionBatchService {
    */
   public Result run(
       List<TourApiCollectionScope> scopes, int collectionSize, Integer ingestionSize) {
-    JobParameters settings = settings(scopes, collectionSize, ingestionSize);
+    JobParameters settings = settings(scopes, collectionSize, ingestionSize).toJobParameters();
+    return run(settings, () -> new JobParametersBuilder(settings));
+  }
+
+  /**
+   * 미완료 증분 작업을 먼저 재개하거나 범위별 날짜를 고정해 새 작업을 시작한다.
+   *
+   * @param scopes 정기 수집 범위
+   * @param collectionSize 목록 페이지와 상세 묶음 크기
+   * @param ingestionSize 적재 묶음 크기
+   * @param firstDate 초기 전체 수집을 시작한 날짜
+   * @param through 이번 작업의 마지막 수정일
+   * @param overlapDays 이미 완료한 날짜를 다시 읽을 일수
+   * @return 수집·적재 결과와 실패 분류
+   */
+  public Result runIncremental(
+      List<TourApiCollectionScope> scopes,
+      int collectionSize,
+      int ingestionSize,
+      LocalDate firstDate,
+      LocalDate through,
+      int overlapDays) {
+    JobParameters settings =
+        settings(scopes, collectionSize, ingestionSize)
+            .addString(INCREMENTAL, "true")
+            .toJobParameters();
+    return run(
+        settings,
+        () -> {
+          JobParametersBuilder parameters =
+              new JobParametersBuilder(settings).addString(THROUGH, through.toString());
+          for (int index = 0; index < scopes.size(); index++) {
+            LocalDate from =
+                checkpoints
+                    .findCollectedThrough(TOUR_API, scopes.get(index))
+                    .map(date -> date.minusDays(overlapDays - 1L))
+                    .orElse(firstDate);
+            parameters.addString(FROM_PREFIX + index, from.toString());
+          }
+          return parameters;
+        });
+  }
+
+  private Result run(JobParameters settings, Supplier<JobParametersBuilder> newParameters) {
     JobExecution previous = latestMatchingExecution(settings);
     try {
       if (previous != null
@@ -77,7 +130,8 @@ public class PlaceCollectionBatchService {
       return result(
           operator.start(
               job,
-              new JobParametersBuilder(settings)
+              newParameters
+                  .get()
                   .addString("runId", UUID.randomUUID().toString())
                   .toJobParameters()));
     } catch (JobExecutionException exception) {
@@ -92,8 +146,9 @@ public class PlaceCollectionBatchService {
         JobExecution execution = jobs.getLastJobExecution(instance);
         if (execution != null
             && execution.getJobParameters().parameters().containsAll(settings.parameters())
-            && execution.getJobParameters().parameters().size()
-                == settings.parameters().size() + 1) {
+            && (settings.getString(INCREMENTAL) != null
+                || execution.getJobParameters().parameters().size()
+                    == settings.parameters().size() + 1)) {
           return execution;
         }
       }
@@ -103,7 +158,7 @@ public class PlaceCollectionBatchService {
     }
   }
 
-  private JobParameters settings(
+  private JobParametersBuilder settings(
       List<TourApiCollectionScope> scopes, int collectionSize, Integer ingestionSize) {
     JobParametersBuilder parameters =
         new JobParametersBuilder()
@@ -118,7 +173,7 @@ public class PlaceCollectionBatchService {
           SCOPE_PREFIX + index,
           String.join(":", scope.sidoCode(), scope.sigunguCode(), scope.contentTypeId()));
     }
-    return parameters.toJobParameters();
+    return parameters;
   }
 
   private Result result(JobExecution execution) {
@@ -139,7 +194,13 @@ public class PlaceCollectionBatchService {
               load.getExecutionContext().getString(INGESTION_RESULT), PlaceIngestionResult.class);
     }
     String error = null;
-    if (execution.getStatus() != BatchStatus.COMPLETED) {
+    if (execution.getStatus() == BatchStatus.FAILED
+        && execution.getJobParameters().getString(INCREMENTAL) != null
+        && detail != null
+        && detail.getStatus() == BatchStatus.FAILED
+        && collected.failed() > 0) {
+      error = "PARTIAL_FAILURE";
+    } else if (execution.getStatus() != BatchStatus.COMPLETED) {
       error =
           load != null
               ? "INGESTION_ERROR"

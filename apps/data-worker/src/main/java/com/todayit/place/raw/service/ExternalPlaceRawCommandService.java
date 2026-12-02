@@ -3,10 +3,15 @@ package com.todayit.place.raw.service;
 import com.todayit.place.client.external.PlaceDataSource.SourceItem;
 import com.todayit.place.client.external.PlaceSourceException.Reason;
 import com.todayit.place.raw.repository.ExternalPlaceRawRepository;
+import com.todayit.place.raw.repository.PlaceCollectionCheckpointRepository;
 import com.todayit.place.raw.repository.PlaceCollectionTargetRepository;
+import com.todayit.place.raw.service.command.TourApiCollectionScope;
+import com.todayit.place.raw.service.model.RawIngestionStatus;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 외부 호출이 끝난 결과만 짧은 DB 트랜잭션으로 저장합니다. */
@@ -15,15 +20,20 @@ public class ExternalPlaceRawCommandService {
 
   private final ExternalPlaceRawRepository repository;
   private final PlaceCollectionTargetRepository collectionTargets;
+  private final PlaceCollectionCheckpointRepository checkpoints;
 
   /**
    * @param repository 원본 저장소
    * @param collectionTargets 배치 작업별 수집 대상 저장소
+   * @param checkpoints 범위별 수집 기준점 저장소
    */
   public ExternalPlaceRawCommandService(
-      ExternalPlaceRawRepository repository, PlaceCollectionTargetRepository collectionTargets) {
+      ExternalPlaceRawRepository repository,
+      PlaceCollectionTargetRepository collectionTargets,
+      PlaceCollectionCheckpointRepository checkpoints) {
     this.repository = repository;
     this.collectionTargets = collectionTargets;
+    this.checkpoints = checkpoints;
   }
 
   /**
@@ -40,6 +50,17 @@ public class ExternalPlaceRawCommandService {
   }
 
   /**
+   * 적재 트랜잭션에서 현재 성공 원본의 반영 결과를 기록한다.
+   *
+   * @param rawId 원본 PK
+   * @param status 반영 상태
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void recordIngestionStatus(long rawId, RawIngestionStatus status) {
+    repository.updateIngestionStatus(rawId, status.name());
+  }
+
+  /**
    * 배치 작업에서 읽은 목록 페이지의 장소들을 한 트랜잭션으로 등록한다.
    *
    * @param jobInstanceId 배치 작업 인스턴스 ID
@@ -51,6 +72,44 @@ public class ExternalPlaceRawCommandService {
     for (SourceItem item : items) {
       collectionTargets.insertPending(jobInstanceId, provider, item.sourceId(), item.payloadJson());
     }
+  }
+
+  /**
+   * 기존 성공 원본과 수정일을 비교해 증분 수집 대상을 등록한다.
+   *
+   * @param jobInstanceId 배치 작업 인스턴스 ID
+   * @param provider 공급원 코드
+   * @param items 검증한 동기화 목록
+   */
+  @Transactional
+  public void registerChangedTargets(long jobInstanceId, String provider, List<SourceItem> items) {
+    for (SourceItem item : items) {
+      collectionTargets.insertChanged(jobInstanceId, provider, item);
+    }
+  }
+
+  /**
+   * 중단 중에 저장된 최신 원본을 확인하고 남은 상세 실패를 재시도 대상으로 돌린다.
+   *
+   * @param jobInstanceId 배치 작업 인스턴스 ID
+   * @param provider 공급원 코드
+   */
+  @Transactional
+  public void restoreIncrementalTargets(long jobInstanceId, String provider) {
+    collectionTargets.restoreIncrementalTargets(jobInstanceId, provider);
+  }
+
+  /**
+   * 상세 수집을 완료한 범위의 체크포인트를 함께 저장한다.
+   *
+   * @param provider 공급원 코드
+   * @param scopes 상세 수집을 완료한 범위
+   * @param through 상세 수집을 완료한 마지막 날짜
+   */
+  @Transactional
+  public void advanceCheckpoints(
+      String provider, List<TourApiCollectionScope> scopes, LocalDate through) {
+    checkpoints.advance(provider, scopes, through);
   }
 
   /**

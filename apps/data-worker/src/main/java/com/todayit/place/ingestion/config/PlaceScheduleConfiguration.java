@@ -70,6 +70,9 @@ public class PlaceScheduleConfiguration {
       collection.toScopes();
     }
     ZoneId.of(schedule.zone());
+    if (schedule.incrementalOverlapDays() < 1) {
+      throw new IllegalArgumentException("증분 수집 중복 조회 기간은 1일 이상이어야 합니다.");
+    }
     if (schedule.collectCron().equals("-") && schedule.retryCron().equals("-")) {
       throw new IllegalArgumentException("정기 작업 주기를 하나 이상 활성화해야 합니다.");
     }
