@@ -40,9 +40,9 @@ import com.todayit.place.raw.service.TourApiCollectionPlanService;
 import com.todayit.place.raw.service.TourApiRawCollectionService;
 import com.todayit.place.raw.service.command.TourApiCollectionScope;
 import com.todayit.place.raw.service.model.RawCollectionResult;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -105,6 +105,10 @@ class PlaceScheduledJobPostgresTest {
   @MockitoSpyBean private TourApiRawCollectionService collection;
   @MockitoBean private PlaceDataSourceRegistry sources;
   @MockitoBean private PlaceIngestionService ingestion;
+
+  @MockitoBean(name = "tourApiBudgetClock", enforceOverride = true)
+  private Clock budgetClock;
+
   @Autowired private PlaceScheduledJobService jobs;
   @Autowired private PlaceCollectionBatchService batch;
   @Autowired private TourApiRequestBudget budget;
@@ -216,9 +220,9 @@ class PlaceScheduledJobPostgresTest {
   @DisplayName("설정한 시간대 날짜와 일일 예산으로 같은 인증키의 동시 요청을 제한한다")
   void limitsConcurrentReservationsInConfiguredBudgetDay() throws Exception {
     // given
-    ZoneId zone = ZoneId.of("Pacific/Honolulu");
+    when(budgetClock.instant()).thenReturn(Instant.parse("2026-12-01T09:59:59Z"));
     budget.reserve();
-    jdbc.update("UPDATE tour_api_daily_usage SET budget_date = budget_date - 1");
+    when(budgetClock.instant()).thenReturn(Instant.parse("2026-12-01T10:00:00Z"));
 
     // when
     List<Boolean> allowed;
@@ -245,7 +249,7 @@ class PlaceScheduledJobPostgresTest {
             jdbc.queryForList(
                 "SELECT budget_date FROM tour_api_daily_usage ORDER BY budget_date",
                 LocalDate.class))
-        .containsExactly(LocalDate.now(zone).minusDays(1), LocalDate.now(zone));
+        .containsExactly(LocalDate.of(2026, 11, 30), LocalDate.of(2026, 12, 1));
     assertThat(
             jdbc.queryForList(
                 "SELECT request_count FROM tour_api_daily_usage ORDER BY budget_date",
