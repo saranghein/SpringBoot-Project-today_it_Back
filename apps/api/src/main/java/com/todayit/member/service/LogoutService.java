@@ -3,14 +3,14 @@ package com.todayit.member.service;
 import com.todayit.common.auth.token.RefreshTokenService;
 import org.springframework.stereotype.Service;
 
-/** 현재 로그인 세션의 로그아웃을 처리합니다. */
+/** 현재 로그인 세션의 로그아웃을 처리한다. */
 @Service
 public class LogoutService {
 
   private final RefreshTokenService refreshTokenService;
 
   /**
-   * Refresh Token 관리 서비스를 받습니다.
+   * Refresh Token 관리 서비스를 받는다.
    *
    * @param refreshTokenService Refresh Token 관리 Service
    */
@@ -19,7 +19,7 @@ public class LogoutService {
   }
 
   /**
-   * 현재 기기의 로그인 세션을 종료합니다.
+   * 현재 기기의 로그인 세션을 종료한다.
    *
    * @param memberId 로그인한 회원 식별자
    * @param refreshToken 현재 기기의 Refresh Token

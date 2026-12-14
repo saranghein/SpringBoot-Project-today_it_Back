@@ -19,11 +19,11 @@ import org.springframework.web.reactive.function.client.WebClientException;
 import reactor.core.publisher.Mono;
 
 /**
- * Kakao OAuth 인가 코드 교환, 사용자 정보 조회 및 계정 연결 해제를 담당합니다.
+ * Kakao OAuth 인가 코드 교환, 사용자 정보 조회 및 계정 연결 해제를 담당한다.
  *
- * <p>일반 로그인에서는 기존 인가 코드 교환과 사용자 정보 조회를 수행합니다.
+ * <p>일반 로그인에서는 기존 인가 코드 교환과 사용자 정보 조회를 수행한다.
  *
- * <p>회원 탈퇴에서는 새로 발급받은 Kakao Access Token으로 사용자 정보를 확인한 후 연결 해제 API를 호출합니다.
+ * <p>회원 탈퇴에서는 새로 발급받은 Kakao Access Token으로 사용자 정보를 확인한 후 연결 해제 API를 호출한다.
  */
 public class KakaoOAuthClient {
 
@@ -41,7 +41,7 @@ public class KakaoOAuthClient {
   private final Set<String> redirectUris;
 
   /**
-   * Kakao OAuth 클라이언트를 생성합니다.
+   * Kakao OAuth 클라이언트를 생성한다.
    *
    * @param webClientBuilder HTTP 클라이언트 빌더
    * @param clientId Kakao REST API 키
@@ -66,7 +66,7 @@ public class KakaoOAuthClient {
   }
 
   /**
-   * 인가 코드를 Kakao Access Token으로 교환합니다.
+   * 인가 코드를 Kakao Access Token으로 교환한다.
    *
    * @param authorizationCode Kakao 인가 코드
    * @param requestedRedirectUri 인증 요청에 사용한 Redirect URI
@@ -141,7 +141,7 @@ public class KakaoOAuthClient {
   }
 
   /**
-   * Kakao Access Token을 사용하여 사용자 정보를 조회합니다.
+   * Kakao Access Token을 사용하여 사용자 정보를 조회한다.
    *
    * @param accessToken Kakao Access Token
    * @return Kakao 사용자 정보
@@ -208,12 +208,11 @@ public class KakaoOAuthClient {
   }
 
   /**
-   * Kakao Access Token으로 현재 사용자의 소셜 연결을 해제합니다.
+   * Kakao Access Token으로 현재 사용자의 소셜 연결을 해제한다.
    *
-   * <p>탈퇴 직전에 새로 발급받은 Kakao Access Token을 사용합니다. 사용자 정보 조회로 현재 Today-it 회원과 동일한 계정임을 확인한 뒤 호출해야
-   * 합니다.
+   * <p>탈퇴 직전에 새로 발급받은 Kakao Access Token을 사용한다. 사용자 정보 조회로 현재 Today-it 회원과 동일한 계정임을 확인한 뒤 호출해야 한다.
    *
-   * <p>정상 응답의 id를 반환하여 요청한 회원의 providerUserId와 다시 비교할 수 있도록 합니다.
+   * <p>정상 응답의 id를 반환하여 요청한 회원의 providerUserId와 다시 비교할 수 있도록 한다.
    *
    * @param accessToken 새 OAuth 인증 과정에서 발급받은 Kakao Access Token
    * @return 연결 해제된 Kakao 사용자 고유 ID

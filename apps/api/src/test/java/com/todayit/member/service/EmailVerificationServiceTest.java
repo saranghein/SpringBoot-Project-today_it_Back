@@ -87,7 +87,7 @@ public class EmailVerificationServiceTest {
   }
 
   /**
-   * 인증번호 검증 Lua 스크립트의 반환값을 설정합니다.
+   * 인증번호 검증 Lua 스크립트의 반환값을 설정한다.
    *
    * @param email 인증 대상 이메일
    * @param purpose 인증 목적
@@ -155,7 +155,7 @@ public class EmailVerificationServiceTest {
   @Test
   @DisplayName("이메일 인증번호를 발급하면 가입 인증 세대와 6자리 번호를 30분 동안 저장한다")
   void issuesVerificationCode() {
-    // Given
+    // given
     String email = "test@test.com";
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
 
@@ -167,10 +167,10 @@ public class EmailVerificationServiceTest {
 
     mockCodeActivation(email, purpose);
 
-    // When
+    // when
     String verificationCode = emailVerificationService.issueCode(email, purpose);
 
-    // Then
+    // then
     assertEquals(6, verificationCode.length());
     assertTrue(verificationCode.matches("\\d{6}"));
 
@@ -190,20 +190,20 @@ public class EmailVerificationServiceTest {
   @Test
   @DisplayName("재발송 대기 시간이 지나지 않으면 인증번호를 다시 발급하지 않는다")
   void rejectsRequestDuringResendCooldown() {
-    // Given
+    // given
     String email = "test@test.com";
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
 
     // Lua 스크립트에서 1분 재발송 제한 확인
     mockSendLimitResult(email, purpose, true, -2L);
 
-    // When
+    // when
     EmailVerificationResendTooSoonException exception =
         assertThrows(
             EmailVerificationResendTooSoonException.class,
             () -> emailVerificationService.issueCode(email, purpose));
 
-    // Then
+    // then
     assertEquals(MemberErrorCode.EMAIL_VERIFICATION_RESEND_TOO_SOON, exception.getErrorCode());
 
     verify(valueOperations, never()).set(anyString(), anyString(), eq(Duration.ofMinutes(30)));
@@ -214,7 +214,7 @@ public class EmailVerificationServiceTest {
   @Test
   @DisplayName("올바른 인증번호를 입력하면 이메일 인증 토큰을 발급한다")
   void confirmsValidVerificationCode() {
-    // Given
+    // given
     String email = "test@test.com";
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
     String verificationCode = "123456";
@@ -230,11 +230,11 @@ public class EmailVerificationServiceTest {
     // Lua에서 인증 성공(-1)을 반환
     mockVerificationResult(email, purpose, verificationCode, -1L);
 
-    // When
+    // when
     EmailVerificationConfirmResult result =
         emailVerificationService.confirmCode(email, purpose, verificationCode);
 
-    // Then
+    // then
     assertTrue(result.verified());
     assertNotNull(result.verificationToken());
 
@@ -257,27 +257,27 @@ public class EmailVerificationServiceTest {
   @Test
   @DisplayName("저장된 인증번호가 없으면 만료된 인증번호로 처리한다")
   void rejectsExpiredVerificationCode() {
-    // Given
+    // given
     String email = "test@test.com";
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
 
     // Lua에서 인증번호 없음(-2)을 반환
     mockVerificationResult(email, purpose, "123456", -2L);
 
-    // When
+    // when
     EmailVerificationCodeExpiredException exception =
         assertThrows(
             EmailVerificationCodeExpiredException.class,
             () -> emailVerificationService.confirmCode(email, purpose, "123456"));
 
-    // Then
+    // then
     assertEquals(MemberErrorCode.EMAIL_VERIFICATION_CODE_EXPIRED, exception.getErrorCode());
   }
 
   @Test
   @DisplayName("잘못된 인증번호를 입력하면 실패 횟수를 증가시킨다")
   void incrementsFailureCountForInvalidCode() {
-    // Given
+    // given
     String email = "test@test.com";
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
 
@@ -288,13 +288,13 @@ public class EmailVerificationServiceTest {
     // 첫 번째 인증 실패
     mockVerificationResult(email, purpose, "999999", 1L);
 
-    // When
+    // when
     InvalidEmailVerificationCodeException exception =
         assertThrows(
             InvalidEmailVerificationCodeException.class,
             () -> emailVerificationService.confirmCode(email, purpose, "999999"));
 
-    // Then
+    // then
     assertEquals(MemberErrorCode.EMAIL_VERIFICATION_CODE_INVALID, exception.getErrorCode());
     assertEquals(1L, exception.getDetails().get("failureCount"));
     assertEquals(3L, exception.getDetails().get("maxFailureCount"));
@@ -303,7 +303,7 @@ public class EmailVerificationServiceTest {
   @Test
   @DisplayName("인증번호를 세 번 틀리면 새 인증번호를 발급하고 실패 횟수를 초기화한다")
   void reissuesCodeAfterThreeFailures() {
-    // Given
+    // given
     String email = "test@test.com";
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
 
@@ -323,11 +323,11 @@ public class EmailVerificationServiceTest {
     // 새 인증번호 활성화 성공
     mockCodeActivation(email, purpose);
 
-    // When
+    // when
     EmailVerificationConfirmResult result =
         emailVerificationService.confirmCode(email, purpose, "999999");
 
-    // Then
+    // then
     assertFalse(result.verified());
     assertNull(result.verificationToken());
 
@@ -350,7 +350,7 @@ public class EmailVerificationServiceTest {
 
     verify(resendEmailClient).sendVerificationCode(email, reissuedCode);
 
-    // 검증 Lua에서 이미 발급 진행 상태를 선점했으므로 다시 선점하지 않습니다.
+    // 검증 Lua에서 이미 발급 진행 상태를 선점했으므로 다시 선점하지 않는다.
     verify(valueOperations, never())
         .setIfAbsent(eq(pendingKey), anyString(), eq(Duration.ofMinutes(2)));
   }
@@ -358,7 +358,7 @@ public class EmailVerificationServiceTest {
   @Test
   @DisplayName("3회 실패 시 발송 제한 중이어도 기존 인증번호를 무효화한다")
   void invalidatesCodeAfterThreeFailuresWhenSendBlocked() {
-    // Given
+    // given
     String email = "test@test.com";
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
 
@@ -372,13 +372,13 @@ public class EmailVerificationServiceTest {
     // 발송 횟수 제한에 걸린 상황
     mockSendLimitResult(email, purpose, false, -1L);
 
-    // When
+    // when
     BusinessException exception =
         assertThrows(
             BusinessException.class,
             () -> emailVerificationService.confirmCode(email, purpose, "999999"));
 
-    // Then
+    // then
     assertEquals(MemberErrorCode.EMAIL_VERIFICATION_SEND_LIMIT_EXCEEDED, exception.getErrorCode());
 
     // 발송 제한 상태에서는 새 이메일을 발송하지 않음
@@ -388,7 +388,7 @@ public class EmailVerificationServiceTest {
   @Test
   @DisplayName("이메일과 인증 목적이 일치하는 인증 토큰은 검증에 성공한다")
   void validatesVerificationToken() {
-    // Given
+    // given
     String email = "test@test.com";
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
     String verificationToken = "verification-token";
@@ -397,17 +397,17 @@ public class EmailVerificationServiceTest {
 
     when(valueOperations.get(tokenKey)).thenReturn(GENERATION + ":SIGNUP:test@test.com");
 
-    // When
+    // when
     emailVerificationService.validateVerificationToken(email, purpose, verificationToken);
 
-    // Then
+    // then
     verify(valueOperations).get(tokenKey);
   }
 
   @Test
   @DisplayName("존재하지 않거나 만료된 인증 토큰은 검증에 실패한다")
   void rejectsExpiredVerificationToken() {
-    // Given
+    // given
     String email = "test@test.com";
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
     String verificationToken = "expired-token";
@@ -416,7 +416,7 @@ public class EmailVerificationServiceTest {
 
     when(valueOperations.get(tokenKey)).thenReturn(null);
 
-    // When
+    // when
     InvalidEmailVerificationTokenException exception =
         assertThrows(
             InvalidEmailVerificationTokenException.class,
@@ -424,14 +424,14 @@ public class EmailVerificationServiceTest {
                 emailVerificationService.validateVerificationToken(
                     email, purpose, verificationToken));
 
-    // Then
+    // then
     assertEquals(MemberErrorCode.EMAIL_VERIFICATION_TOKEN_INVALID, exception.getErrorCode());
   }
 
   @Test
   @DisplayName("다른 이메일로 발급된 인증 토큰은 검증에 실패한다")
   void rejectsVerificationTokenForDifferentEmail() {
-    // Given
+    // given
     String email = "other@test.com";
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
     String verificationToken = "verification-token";
@@ -440,7 +440,7 @@ public class EmailVerificationServiceTest {
 
     when(valueOperations.get(tokenKey)).thenReturn(GENERATION + ":SIGNUP:test@test.com");
 
-    // When
+    // when
     InvalidEmailVerificationTokenException exception =
         assertThrows(
             InvalidEmailVerificationTokenException.class,
@@ -448,14 +448,14 @@ public class EmailVerificationServiceTest {
                 emailVerificationService.validateVerificationToken(
                     email, purpose, verificationToken));
 
-    // Then
+    // then
     assertEquals(MemberErrorCode.EMAIL_VERIFICATION_TOKEN_INVALID, exception.getErrorCode());
   }
 
   @Test
   @DisplayName("이미 사용된 인증번호로는 인증 토큰을 다시 발급할 수 없다")
   void rejectsAlreadyConsumedVerificationCode() {
-    // Given
+    // given
     String email = "test@test.com";
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
     String verificationCode = "123456";
@@ -463,32 +463,32 @@ public class EmailVerificationServiceTest {
     // 이미 소비된 인증번호이므로 Lua에서 -2 반환
     mockVerificationResult(email, purpose, verificationCode, -2L);
 
-    // When
+    // when
     EmailVerificationCodeExpiredException exception =
         assertThrows(
             EmailVerificationCodeExpiredException.class,
             () -> emailVerificationService.confirmCode(email, purpose, verificationCode));
 
-    // Then
+    // then
     assertEquals(MemberErrorCode.EMAIL_VERIFICATION_CODE_EXPIRED, exception.getErrorCode());
   }
 
   @Test
   @DisplayName("발송 횟수 제한에 도달하면 인증메일을 추가로 발송하지 않는다")
   void rejectsEmailSendWhenLimitExceeded() {
-    // Given
+    // given
     String email = "test@test.com";
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
 
     // Lua 스크립트에서 30분 발송 제한 확인
     mockSendLimitResult(email, purpose, true, -1L);
 
-    // When
+    // when
     BusinessException exception =
         assertThrows(
             BusinessException.class, () -> emailVerificationService.issueCode(email, purpose));
 
-    // Then
+    // then
     assertEquals(MemberErrorCode.EMAIL_VERIFICATION_SEND_LIMIT_EXCEEDED, exception.getErrorCode());
 
     verify(resendEmailClient, never()).sendVerificationCode(anyString(), anyString());
@@ -497,7 +497,7 @@ public class EmailVerificationServiceTest {
   @Test
   @DisplayName("PASSWORD_RESET 인증 성공 시 인증번호 소비와 최신 resetToken 발급을 함께 처리한다")
   void issuesPasswordResetToken() {
-    // Given
+    // given
     String email = "test@test.com";
     String code = "123456";
     String suffix = "PASSWORD_RESET:" + email;
@@ -520,12 +520,12 @@ public class EmailVerificationServiceTest {
             anyString()))
         .thenReturn(-1L);
 
-    // When
+    // when
     EmailVerificationConfirmResult result =
         emailVerificationService.confirmCode(
             email, EmailVerificationPurpose.PASSWORD_RESET, code, MEMBER_ID);
 
-    // Then
+    // then
     assertTrue(result.verified());
     assertNotNull(result.verificationToken());
 
@@ -555,24 +555,24 @@ public class EmailVerificationServiceTest {
   @Test
   @DisplayName("SIGNUP 토큰은 비밀번호 재설정에 사용할 수 없다")
   void rejectsSignupTokenForPasswordReset() {
-    // Given
+    // given
     when(valueOperations.get("auth:email-verification:token:signup-token"))
         .thenReturn(GENERATION + ":SIGNUP:test@test.com");
 
-    // When
+    // when
     InvalidEmailVerificationTokenException exception =
         assertThrows(
             InvalidEmailVerificationTokenException.class,
             () -> emailVerificationService.findPasswordResetMemberId("signup-token"));
 
-    // Then
+    // then
     assertEquals(MemberErrorCode.EMAIL_VERIFICATION_TOKEN_INVALID, exception.getErrorCode());
   }
 
   @Test
   @DisplayName("사용한 resetToken은 재사용할 수 없다")
   void rejectsAlreadyConsumedResetToken() {
-    // Given
+    // given
     String token = "reset-token";
 
     List<String> keys =
@@ -586,7 +586,7 @@ public class EmailVerificationServiceTest {
 
     emailVerificationService.consumePasswordResetToken(MEMBER_ID, token);
 
-    // When & Then
+    // when & then
     assertThrows(
         InvalidEmailVerificationTokenException.class,
         () -> emailVerificationService.consumePasswordResetToken(MEMBER_ID, token));
@@ -595,11 +595,11 @@ public class EmailVerificationServiceTest {
   @Test
   @DisplayName("기존 이메일 기반 재설정 토큰은 사용할 수 없다")
   void rejectsLegacyEmailBasedResetToken() {
-    // Given
+    // given
     when(valueOperations.get("auth:email-verification:token:legacy-token"))
         .thenReturn("PASSWORD_RESET:test@test.com");
 
-    // When & Then
+    // when & then
     assertThrows(
         InvalidEmailVerificationTokenException.class,
         () -> emailVerificationService.findPasswordResetMemberId("legacy-token"));
@@ -608,10 +608,10 @@ public class EmailVerificationServiceTest {
   @Test
   @DisplayName("이전 세대의 가입 인증 토큰은 사용할 수 없다")
   void rejectsRevokedSignupVerificationToken() {
-    // Given
+    // given
     when(valueOperations.get("auth:email-verification:token:old-token"))
         .thenReturn("old-generation:SIGNUP:test@test.com");
-    // When & Then
+    // when & then
     assertThrows(
         InvalidEmailVerificationTokenException.class,
         () ->
@@ -622,9 +622,9 @@ public class EmailVerificationServiceTest {
   @Test
   @DisplayName("가입 인증 세대가 사라졌으면 인증번호를 소비하지 않는다")
   void rejectsCodeWithoutSignupGeneration() {
-    // Given
+    // given
     when(signupProofService.refresh(MemberProvider.LOCAL, "test@test.com")).thenReturn(null);
-    // When & Then
+    // when & then
     assertThrows(
         EmailVerificationCodeExpiredException.class,
         () ->
@@ -635,7 +635,7 @@ public class EmailVerificationServiceTest {
   @Test
   @DisplayName("다른 인증번호 발급 요청이 진행 중이면 자동 재발급을 중복 실행하지 않는다")
   void rejectsAutomaticReissueWhileIssuanceIsPending() {
-    // Given
+    // given
     String email = "test@test.com";
     EmailVerificationPurpose purpose = EmailVerificationPurpose.SIGNUP;
 
@@ -648,13 +648,13 @@ public class EmailVerificationServiceTest {
     // 기존 번호는 무효화했지만 다른 발급 요청이 진행 중인 상황
     mockVerificationResult(email, purpose, "999999", -4L);
 
-    // When
+    // when
     EmailVerificationResendTooSoonException exception =
         assertThrows(
             EmailVerificationResendTooSoonException.class,
             () -> emailVerificationService.confirmCode(email, purpose, "999999"));
 
-    // Then
+    // then
     assertEquals(MemberErrorCode.EMAIL_VERIFICATION_RESEND_TOO_SOON, exception.getErrorCode());
 
     verify(resendEmailClient, never()).sendVerificationCode(anyString(), anyString());

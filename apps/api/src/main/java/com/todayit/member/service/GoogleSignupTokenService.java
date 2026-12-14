@@ -15,7 +15,7 @@ import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
-/** 신규 Google 사용자의 회원가입용 임시 토큰을 관리합니다. */
+/** 신규 Google 사용자의 회원가입용 임시 토큰을 관리한다. */
 @Service
 public class GoogleSignupTokenService {
 
@@ -29,7 +29,7 @@ public class GoogleSignupTokenService {
   private final SignupProofService signupProofService;
 
   /**
-   * 임시 토큰 저장에 필요한 객체를 주입받습니다.
+   * 임시 토큰 저장에 필요한 객체를 주입받는다.
    *
    * @param redisTemplate Redis 접근 객체
    * @param objectMapper Google 인증정보 직렬화 객체
@@ -46,11 +46,11 @@ public class GoogleSignupTokenService {
   }
 
   /**
-   * 신규 Google 사용자에게 회원가입용 임시 토큰을 발급합니다.
+   * 신규 Google 사용자에게 회원가입용 임시 토큰을 발급한다.
    *
-   * <p>토큰 원문은 Redis에 저장하지 않고 해시값을 Key로 사용합니다. Google 계정 정보는 JSON으로 저장하며 30분 후 자동 만료됩니다.
+   * <p>토큰 원문은 Redis에 저장하지 않고 해시값을 Key로 사용한다. Google 계정 정보는 JSON으로 저장하며 30분 후 자동 만료된다.
    *
-   * <p>발급 당시의 가입 인증 세대를 함께 저장하며, 회원 탈퇴로 인증 세대가 변경된 경우 기존 토큰은 사용할 수 없습니다.
+   * <p>발급 당시의 가입 인증 세대를 함께 저장하며, 회원 탈퇴로 인증 세대가 변경된 경우 기존 토큰은 사용할 수 없다.
    *
    * @param identity 검증된 Google 계정 정보
    * @return 회원가입용 임시 토큰 원문
@@ -90,9 +90,9 @@ public class GoogleSignupTokenService {
   }
 
   /**
-   * Google 회원가입용 임시 토큰과 발급 세대를 검증합니다.
+   * Google 회원가입용 임시 토큰과 발급 세대를 검증한다.
    *
-   * <p>실제 회원가입이 완료되기 전에는 토큰을 삭제하지 않습니다.
+   * <p>실제 회원가입이 완료되기 전에는 토큰을 삭제하지 않는다.
    *
    * @param signupToken Google 회원가입 임시 토큰
    * @return 검증된 Google 사용자 정보
@@ -134,9 +134,9 @@ public class GoogleSignupTokenService {
   }
 
   /**
-   * 회원가입에 사용한 Google 임시 토큰을 무효화합니다.
+   * 회원가입에 사용한 Google 임시 토큰을 무효화한다.
    *
-   * <p>회원 DB 트랜잭션이 성공한 뒤 호출해야 합니다.
+   * <p>회원 DB 트랜잭션이 성공한 뒤 호출해야 한다.
    *
    * @param signupToken 무효화할 Google 회원가입용 임시 토큰
    */
@@ -147,7 +147,7 @@ public class GoogleSignupTokenService {
   }
 
   /**
-   * 회원가입 토큰을 검증하고 Redis Key로 변환합니다.
+   * 회원가입 토큰을 검증하고 Redis Key로 변환한다.
    *
    * @param token 회원가입 임시 토큰 원문
    * @return SHA-256 해시값이 포함된 Redis Key
@@ -164,7 +164,7 @@ public class GoogleSignupTokenService {
   }
 
   /**
-   * 토큰을 SHA-256 해시로 변환합니다.
+   * 토큰을 SHA-256 해시로 변환한다.
    *
    * @param token 해시할 토큰
    * @return URL-safe Base64 형식의 해시
@@ -183,7 +183,7 @@ public class GoogleSignupTokenService {
   }
 
   /**
-   * Google 사용자 고유 ID가 유효한지 확인합니다.
+   * Google 사용자 고유 ID가 유효한지 확인한다.
    *
    * @param identity Google 사용자 정보
    * @return 고유 ID가 유효하면 true

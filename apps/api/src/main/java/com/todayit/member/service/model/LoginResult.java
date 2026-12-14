@@ -1,7 +1,7 @@
 package com.todayit.member.service.model;
 
 /**
- * 최종 로그인 처리 결과입니다.
+ * 최종 로그인 처리 결과이다.
  *
  * @param member 로그인한 회원 정보
  * @param accessToken 발급된 Access Token

@@ -3,13 +3,13 @@ package com.todayit.member.util;
 import com.todayit.common.exception.InvalidRequestException;
 import java.nio.charset.StandardCharsets;
 
-/** 비밀번호 설정 및 변경 시 적용할 공통 검증 규칙입니다. */
+/** 비밀번호 설정 및 변경 시 적용할 공통 검증 규칙이다. */
 public final class PasswordValidator {
 
   private PasswordValidator() {}
 
   /**
-   * 비밀번호 길이, 바이트 수 및 필수 문자 조합을 확인합니다.
+   * 비밀번호 길이, 바이트 수 및 필수 문자 조합을 확인한다.
    *
    * @param password 검증할 비밀번호
    * @throws InvalidRequestException 비밀번호가 규칙을 만족하지 않는 경우

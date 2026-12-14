@@ -20,16 +20,21 @@ import com.todayit.region.exception.RegionException;
 import com.todayit.region.repository.RegionRepository;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.hibernate.exception.ConstraintViolationException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 회원 프로필 변경과 약관 동의 검증을 처리합니다. */
+/** 회원 프로필 변경과 약관 동의 검증을 처리한다. */
 @Service
 public class MemberProfileService {
+
+  private static final Logger LOG = LoggerFactory.getLogger(MemberProfileService.class);
 
   private static final String PROFILE_IMAGE_AGREEMENT_CODE = "PROFILE_IMAGE";
   private static final String PREFERENCE_AGREEMENT_CODE = "PREFERENCE";
@@ -90,7 +95,7 @@ public class MemberProfileService {
   private final CourseQueryService courseQueryService;
 
   /**
-   * 회원 프로필 변경 및 탈퇴 처리에 필요한 저장소와 서비스를 주입받습니다.
+   * 회원 프로필 변경 및 탈퇴 처리에 필요한 저장소와 서비스를 주입받는다.
    *
    * @param memberRepository 회원 Repository
    * @param memberAgreementRepository 회원 약관 동의 Repository
@@ -125,7 +130,9 @@ public class MemberProfileService {
   }
 
   /**
-   * 회원의 프로필 이미지 URL과 수정 시각을 변경합니다.
+   * 활성 회원의 프로필 이미지 URL과 수정 시각을 변경한다.
+   *
+   * <p>파일 업로드 중 탈퇴한 회원의 프로필이 변경되지 않도록 UPDATE에서도 활성 상태를 확인한다.
    *
    * @param memberId 변경할 회원 식별자
    * @param profileImage 업로드가 완료된 이미지 URL
@@ -138,17 +145,23 @@ public class MemberProfileService {
     Member member = findActiveMemberForUpdate(memberId);
     LocalDateTime now = LocalDateTime.now();
 
-    memberRepository.updateProfileImage(memberId, profileImage, now);
+    int updated = memberRepository.updateProfileImage(memberId, profileImage, now);
 
+    if (updated != 1) {
+      LOG.warn("프로필 이미지 변경 거부: memberId={}, updatedRows={}", memberId, updated);
+      throw new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND);
+    }
+
+    LOG.info("프로필 이미지 변경 저장: memberId={}", memberId);
     return new MemberProfileResult(member.getId(), profileImage, now);
   }
 
   /**
-   * 회원의 닉네임, 선호 지역, 선호 테마를 수정합니다.
+   * 회원의 닉네임, 선호 지역, 선호 테마를 수정한다.
    *
-   * <p>요청에서 생략한 필드는 유지하며, 닉네임 변경 정책, 선호 지역 및 약관 동의 여부를 확인한 후 변경합니다.
+   * <p>요청에서 생략한 필드는 유지하며, 닉네임 변경 정책, 선호 지역 및 약관 동의 여부를 확인한 후 변경한다.
    *
-   * <p>선호 테마는 기존 코스 콘셉트와 동일한 테마 목록을 기준으로 검증합니다.
+   * <p>선호 테마는 기존 코스 콘셉트와 동일한 테마 목록을 기준으로 검증한다.
    *
    * @param memberId 변경할 회원 식별자
    * @param command 회원 프로필 변경 정보
@@ -183,10 +196,11 @@ public class MemberProfileService {
     if (settingPreference
         && !memberAgreementRepository.existsAgreedActiveAgreement(
             memberId, PREFERENCE_AGREEMENT_CODE)) {
+      LOG.debug("선호 정보 변경 거부: code={}", MemberErrorCode.PREFERENCE_CONSENT_REQUIRED.code());
       throw new BusinessException(MemberErrorCode.PREFERENCE_CONSENT_REQUIRED);
     }
 
-    // 기존 코스와 동일한 테마 목록을 기준으로 검증합니다.
+    // 기존 코스와 동일한 테마 목록을 기준으로 검증한다.
     if (themes != null && !themes.isEmpty()) {
       courseQueryService.validateThemes(themes);
     }
@@ -240,7 +254,7 @@ public class MemberProfileService {
 
     // 8. 응답 생성
     // Repository 직접 UPDATE 이후 기존 Member 객체에는 이전 값이
-    // 남아 있을 수 있으므로 검증된 요청값으로 응답을 구성합니다.
+    // 남아 있을 수 있으므로 검증된 요청값으로 응답을 구성한다.
     List<PreferredRegionCode> resultRegions =
         regions != null
             ? regions
@@ -250,6 +264,7 @@ public class MemberProfileService {
                     new PreferredRegionCode(
                         currentRegion.getSidoCode(), currentRegion.getSigunguCode()));
 
+    LOG.info("회원 프로필 수정 처리: memberId={}, changed={}", memberId, changed);
     return new MemberProfileDetailsResult(
         member.getId(),
         member.getEmail(),
@@ -261,7 +276,7 @@ public class MemberProfileService {
   }
 
   /**
-   * 로그인한 회원 본인의 프로필 정보를 조회합니다.
+   * 로그인한 회원 본인의 프로필 정보를 조회한다.
    *
    * @param memberId 인증된 회원 식별자
    * @return 회원 프로필 조회 결과
@@ -274,28 +289,58 @@ public class MemberProfileService {
   }
 
   /**
-   * 프로필 이미지 등록을 위한 약관 동의 여부를 확인합니다.
+   * 현재 적용 중인 프로필 이미지 약관에 대한 회원의 저장된 동의 여부를 확인한다.
    *
    * @param memberId 회원 식별자
    * @throws BusinessException 약관에 동의하지 않은 경우
    */
   @Transactional(readOnly = true)
   public void validateProfileImageConsent(String memberId) {
-    if (!memberAgreementRepository.existsAgreedActiveAgreement(
-        memberId, PROFILE_IMAGE_AGREEMENT_CODE)) {
+    requireProfileImageConsent(
+        memberAgreementRepository.existsAgreedActiveAgreement(
+            memberId, PROFILE_IMAGE_AGREEMENT_CODE));
+  }
+
+  /**
+   * 회원가입 요청에 프로필 이미지 수집 동의가 포함되어 있는지 확인한다.
+   *
+   * <p>회원 생성 전에는 저장된 약관 동의가 없으므로 요청값을 검증한다. 현재 적용 중인 약관과의 일치 여부는 회원가입 서비스에서 검증하고 실제 이미지 등록 시 저장된 동의
+   * 여부를 다시 확인한다.
+   *
+   * @param agreements 약관 코드별 동의 여부
+   * @throws BusinessException 프로필 이미지 약관에 동의하지 않은 경우
+   */
+  public void validateSignupProfileImageConsent(Map<String, Boolean> agreements) {
+    requireProfileImageConsent(
+        agreements != null && Boolean.TRUE.equals(agreements.get(PROFILE_IMAGE_AGREEMENT_CODE)));
+  }
+
+  /**
+   * 프로필 이미지 등록에 필요한 명시적인 동의를 확인한다.
+   *
+   * @param agreed 프로필 이미지 약관 동의 여부
+   * @throws BusinessException 약관에 동의하지 않은 경우
+   */
+  private void requireProfileImageConsent(boolean agreed) {
+    if (!agreed) {
+      LOG.debug("프로필 이미지 등록 거부: code={}", MemberErrorCode.PROFILE_IMAGE_CONSENT_REQUIRED.code());
       throw new BusinessException(MemberErrorCode.PROFILE_IMAGE_CONSENT_REQUIRED);
     }
   }
 
   /**
-   * 회원이 존재하고 활성 상태인지 확인합니다.
+   * 회원이 존재하고 활성 상태인지 확인한다.
+   *
+   * <p>외부 파일 작업 이후의 잠금 조회에서 최신 회원 상태를 읽을 수 있도록 엔티티를 적재하지 않고 존재 여부만 확인한다.
    *
    * @param memberId 회원 식별자
    * @throws BusinessException 회원이 없거나 비활성 상태인 경우
    */
   @Transactional(readOnly = true)
   public void validateActiveMember(String memberId) {
-    findActiveMember(memberId);
+    if (!memberRepository.existsByIdAndActiveTrue(memberId)) {
+      throw new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND);
+    }
   }
 
   private Member findActiveMember(String memberId) {
@@ -306,7 +351,7 @@ public class MemberProfileService {
   }
 
   /**
-   * 회원 행을 잠그고 활성 상태인 회원을 조회합니다.
+   * 회원 행을 잠그고 활성 상태인 회원을 조회한다.
    *
    * @param memberId 회원 식별자
    * @return 활성 회원 정보
@@ -320,7 +365,7 @@ public class MemberProfileService {
   }
 
   /**
-   * 선호 지역 코드에 해당하는 지역을 조회합니다.
+   * 선호 지역 코드에 해당하는 지역을 조회한다.
    *
    * @param requested 요청된 선호 지역 코드
    * @return 조회된 지역
@@ -331,16 +376,15 @@ public class MemberProfileService {
       throw new RegionException(RegionErrorCode.INVALID_PATH);
     }
 
-    List<Integer> regionIds =
-        regionRepository.findIdsByCodes(requested.sidoCode(), requested.sigunguCode());
+    List<Region> regions =
+        regionRepository.findBySidoCodeAndSigunguCodeIn(
+            requested.sidoCode(), List.of(requested.sigunguCode()));
 
-    if (regionIds.size() != 1) {
+    if (regions.size() != 1) {
       throw new RegionException(RegionErrorCode.INVALID_PATH);
     }
 
-    return regionRepository
-        .findById(regionIds.get(0))
-        .orElseThrow(() -> new RegionException(RegionErrorCode.INVALID_PATH));
+    return regions.getFirst();
   }
 
   private String validateNicknameChange(Member member, String nickname, LocalDateTime now) {
@@ -360,6 +404,7 @@ public class MemberProfileService {
 
     // 최초 변경은 허용, 이후 변경은 90일 제한
     if (lastUpdatedAt != null && now.isBefore(lastUpdatedAt.plusDays(90))) {
+      LOG.debug("닉네임 변경 거부: code={}", MemberErrorCode.NICKNAME_CHANGE_TOO_SOON.code());
       throw new BusinessException(MemberErrorCode.NICKNAME_CHANGE_TOO_SOON);
     }
 
@@ -390,7 +435,9 @@ public class MemberProfileService {
   }
 
   /**
-   * 회원의 프로필 이미지를 기본 이미지로 복원합니다.
+   * 활성 회원의 프로필 이미지를 기본 이미지로 복원한다.
+   *
+   * <p>이미 기본 이미지이면 수정 시각을 유지한다. 실제 초기화 시 UPDATE에서도 활성 상태를 확인한다.
    *
    * @param memberId 회원 식별자
    * @return 초기화된 프로필 이미지 정보
@@ -403,18 +450,24 @@ public class MemberProfileService {
 
     if (member.getRegisteredProfileImage() != null) {
       updatedAt = LocalDateTime.now();
-      memberRepository.resetProfileImage(memberId, updatedAt);
+      int updated = memberRepository.resetProfileImage(memberId, updatedAt);
+
+      if (updated != 1) {
+        LOG.warn("프로필 이미지 초기화 거부: memberId={}, updatedRows={}", memberId, updated);
+        throw new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND);
+      }
+      LOG.info("프로필 이미지 초기화 저장: memberId={}", memberId);
     }
 
     return new MemberProfileResult(member.getId(), null, updatedAt);
   }
 
   /**
-   * 회원을 탈퇴 상태로 변경하고 개인정보 및 이용 권한을 제거합니다.
+   * 회원을 탈퇴 상태로 변경하고 개인정보 및 이용 권한을 제거한다.
    *
-   * <p>기존 서비스 데이터의 참조 관계를 유지하기 위해 회원 행은 보존합니다.
+   * <p>기존 서비스 데이터의 참조 관계를 유지하기 위해 회원 행은 보존한다.
    *
-   * <p>LOCAL 회원의 이메일 인증정보와 로그인 실패 기록을 제거하고, 모든 가입 방식에서 기존 회원가입 인증정보를 무효화합니다.
+   * <p>LOCAL 회원의 이메일 인증정보와 로그인 실패 기록을 제거하고, 모든 가입 방식에서 기존 회원가입 인증정보를 무효화한다.
    *
    * @param memberId 탈퇴할 회원 식별자
    * @throws BusinessException 회원이 없거나 이미 비활성 상태인 경우
@@ -427,7 +480,7 @@ public class MemberProfileService {
     String email = member.getEmail();
     MemberProvider provider = member.getProvider();
 
-    // 개인정보 파기 전에 기존 가입 식별자를 확보합니다.
+    // 개인정보 파기 전에 기존 가입 식별자를 확보한다.
     String signupIdentifier = provider == MemberProvider.LOCAL ? email : member.getProviderUserId();
 
     LocalDateTime now = LocalDateTime.now();
@@ -438,10 +491,10 @@ public class MemberProfileService {
       throw new BusinessException(MemberErrorCode.MEMBER_NOT_FOUND);
     }
 
-    // 약관 동의 이력은 유지하고 서비스 이용 권한만 제거합니다.
+    // 약관 동의 이력은 유지하고 서비스 이용 권한만 제거한다.
     memberRoleRepository.deleteByMemberId(memberId);
 
-    // 탈퇴 이전에 발급된 모든 가입 인증정보를 무효화합니다.
+    // 탈퇴 이전에 발급된 모든 가입 인증정보를 무효화한다.
     if (signupIdentifier != null && !signupIdentifier.isBlank()) {
       signupProofService.revoke(provider, signupIdentifier);
     }
@@ -451,10 +504,11 @@ public class MemberProfileService {
       emailVerificationService.clearSignupVerification(email);
       loginAttemptService.resetFailures(email);
     }
+    LOG.info("회원 탈퇴 정보 저장: memberId={}, provider={}", memberId, provider);
   }
 
   /**
-   * 실제 탈퇴가 완료된 회원인지 확인합니다.
+   * 실제 탈퇴가 완료된 회원인지 확인한다.
    *
    * @param memberId 회원 식별자
    * @return 탈퇴 완료 여부
@@ -465,7 +519,7 @@ public class MemberProfileService {
   }
 
   /**
-   * 프로필 파일 정리가 필요한 탈퇴 회원을 조회합니다.
+   * 프로필 파일 정리가 필요한 탈퇴 회원을 조회한다.
    *
    * @param afterId 직전에 조회한 마지막 회원 식별자
    * @return 정리 대상 회원 식별자 목록

@@ -16,7 +16,7 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
   /**
-   * MVC의 400 입력 오류를 공통 {@code INVALID_REQUEST} 응답으로 변환합니다.
+   * MVC의 400, 413, 415 요청 오류를 공통 API 오류 응답으로 변환한다.
    *
    * <p>그 밖의 상태는 Spring MVC의 기본 예외 처리를 따르며, 응답이 이미 전송된 경우에는 새 응답을 만들지 않습니다.
    *
@@ -34,8 +34,15 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
       HttpHeaders headers,
       HttpStatusCode statusCode,
       WebRequest request) {
-    if (statusCode.value() == HttpStatus.BAD_REQUEST.value()) {
-      CommonErrorCode errorCode = CommonErrorCode.INVALID_REQUEST;
+    CommonErrorCode errorCode =
+        switch (statusCode.value()) {
+          case 400 -> CommonErrorCode.INVALID_REQUEST;
+          case 413 -> CommonErrorCode.PAYLOAD_TOO_LARGE;
+          case 415 -> CommonErrorCode.UNSUPPORTED_MEDIA_TYPE;
+          default -> null;
+        };
+
+    if (errorCode != null) {
       return super.handleExceptionInternal(
           exception,
           ErrorResponse.of(errorCode, errorCode.message(), Map.of()),
@@ -47,7 +54,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
   }
 
   /**
-   * 업무 예외를 오류 코드에 맞는 HTTP 응답으로 변환합니다.
+   * 업무 예외를 오류 코드에 맞는 HTTP 응답으로 변환한다.
    *
    * @param exception 발생한 업무 예외
    * @return 공통 오류 응답
@@ -74,6 +81,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
       case NOT_FOUND -> HttpStatus.NOT_FOUND;
       case INTERNAL_SERVER_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;
       case CONFLICT -> HttpStatus.CONFLICT;
+      case PAYLOAD_TOO_LARGE -> HttpStatus.CONTENT_TOO_LARGE;
+      case UNSUPPORTED_MEDIA_TYPE -> HttpStatus.UNSUPPORTED_MEDIA_TYPE;
     };
   }
 }

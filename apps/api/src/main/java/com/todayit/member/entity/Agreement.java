@@ -8,7 +8,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.LocalDateTime;
 
-/** 서비스에서 제공하는 약관 정보를 나타냅니다. */
+/** 서비스에서 제공하는 약관 정보를 나타낸다. */
 @Entity
 @Table(name = "agreement")
 public class Agreement {

@@ -23,7 +23,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-/** 회원 선호 지역 코드와 테마 배열의 PostgreSQL 저장 및 조회를 검증합니다. */
+/** 회원 선호 지역 코드와 테마 배열의 PostgreSQL 저장 및 조회를 검증한다. */
 @Testcontainers
 @ActiveProfiles("test")
 @SpringBootTest
@@ -45,7 +45,7 @@ class MemberPreferenceRepositoryTest {
   @Test
   @DisplayName("회원 선호 지역 FK와 테마 배열을 저장하고 다시 조회한다")
   void persistsUpdatedPreferences() {
-    // Given
+    // given
     entityManager
         .createNativeQuery(
             """
@@ -67,14 +67,14 @@ class MemberPreferenceRepositoryTest {
     Region region = regionRepository.findById(regionId).orElseThrow();
 
     LocalDateTime now = LocalDateTime.now();
-    // When
+    // when
     memberRepository.updatePreferredRegion(member.getId(), region, now);
 
     memberRepository.updatePreferredThemes(member.getId(), "조용함,로맨틱", now);
 
     entityManager.clear();
 
-    // Then
+    // then
     Member loaded = memberRepository.findById(member.getId()).orElseThrow();
 
     assertThat(loaded.getPreferredRegion()).isNotNull();
@@ -86,13 +86,13 @@ class MemberPreferenceRepositoryTest {
 
     assertThat(loaded.getNickname()).isEqualTo("선호수정검증");
 
-    // When
+    // when
     memberRepository.updatePreferredRegion(member.getId(), null, now);
     memberRepository.updatePreferredThemes(member.getId(), "", now);
 
     entityManager.clear();
 
-    // Then
+    // then
     Member cleared = memberRepository.findById(member.getId()).orElseThrow();
 
     assertThat(cleared.getPreferredRegion()).isNull();
@@ -102,11 +102,11 @@ class MemberPreferenceRepositoryTest {
   @Test
   @DisplayName("기존 코스에 등록된 테마는 선호 테마 검증에 사용할 수 있다")
   void validatesRegisteredCourseThemes() {
-    // Given
+    // given
     List<String> themes =
         List.of("조용함", "로맨틱", "아늑함", "감성적", "활기참", "이색적", "여유로움", "고급스러움", "레트로", "자연친화적");
 
-    // When & Then
+    // when & then
     assertThatCode(() -> courseQueryService.validateThemes(themes)).doesNotThrowAnyException();
 
     assertThatThrownBy(() -> courseQueryService.validateThemes(List.of("없는테마")))

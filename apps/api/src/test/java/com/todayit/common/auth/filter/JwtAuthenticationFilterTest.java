@@ -46,7 +46,7 @@ class JwtAuthenticationFilterTest {
   @Test
   @DisplayName("유효한 Access Token의 모든 권한을 인증 정보에 등록한다")
   void authenticatesValidAccessTokenWithMultipleRoles() throws ServletException, IOException {
-    // Given
+    // given
     String accessToken = "access-token";
     String memberId = "member-1";
     String sessionId = "session-1";
@@ -64,10 +64,10 @@ class JwtAuthenticationFilterTest {
     when(refreshTokenService.isSessionActive(sessionId, memberId)).thenReturn(true);
     when(jwtTokenProvider.getRoles(accessToken)).thenReturn(roles);
 
-    // When
+    // when
     jwtAuthenticationFilter.doFilter(request, response, filterChain);
 
-    // Then
+    // then
     Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
 
     assertEquals(memberId, authentication.getPrincipal());
@@ -87,7 +87,7 @@ class JwtAuthenticationFilterTest {
   @Test
   @DisplayName("로그인 세션이 삭제된 Access Token은 인증하지 않는다")
   void rejectsAccessTokenWithDeletedSession() throws ServletException, IOException {
-    // Given
+    // given
     String accessToken = "access-token";
     String memberId = "member-1";
     String sessionId = "session-1";
@@ -103,17 +103,17 @@ class JwtAuthenticationFilterTest {
     when(jwtTokenProvider.getSessionId(accessToken)).thenReturn(sessionId);
     when(refreshTokenService.isSessionActive(sessionId, memberId)).thenReturn(false);
 
-    // When
+    // when
     jwtAuthenticationFilter.doFilter(request, response, filterChain);
 
-    // Then
+    // then
     assertNull(SecurityContextHolder.getContext().getAuthentication());
   }
 
   @Test
   @DisplayName("유효하지 않은 Access Token은 인증하지 않는다")
   void rejectsInvalidAccessToken() throws ServletException, IOException {
-    // Given
+    // given
     String accessToken = "invalid-access-token";
 
     MockHttpServletRequest request = new MockHttpServletRequest();
@@ -124,10 +124,10 @@ class JwtAuthenticationFilterTest {
 
     when(jwtTokenProvider.validateToken(accessToken)).thenReturn(false);
 
-    // When
+    // when
     jwtAuthenticationFilter.doFilter(request, response, filterChain);
 
-    // Then
+    // then
     assertNull(SecurityContextHolder.getContext().getAuthentication());
   }
 }

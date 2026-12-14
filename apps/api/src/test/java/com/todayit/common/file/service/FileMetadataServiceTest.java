@@ -170,7 +170,7 @@ class FileMetadataServiceTest {
   @Test
   @DisplayName("파일 등록 이후 후속 DB 작업을 실행한다")
   void executesCallbackAfterRegistration() {
-    // Given
+    // given
     File added = stored(2, FileRelatedType.MEMBER_PROFILE, "member", "new-key", 12);
 
     when(files.findByRelatedTypeAndRelatedIdOrderByFileIdAsc(
@@ -181,7 +181,7 @@ class FileMetadataServiceTest {
 
     AtomicBoolean callbackExecuted = new AtomicBoolean(false);
 
-    // When
+    // when
     FileRegistrationResult result =
         service.registerWithCallback(
             FileRelatedType.MEMBER_PROFILE,
@@ -195,7 +195,7 @@ class FileMetadataServiceTest {
               callbackExecuted.set(true);
             });
 
-    // Then
+    // then
     assertThat(callbackExecuted.get()).isTrue();
     assertThat(result.files()).hasSize(1);
 
@@ -205,7 +205,7 @@ class FileMetadataServiceTest {
   @Test
   @DisplayName("후속 DB 작업이 실패하면 예외를 전파한다")
   void propagatesCallbackFailure() {
-    // Given
+    // given
     File added = stored(2, FileRelatedType.MEMBER_PROFILE, "member", "new-key", 12);
 
     when(files.findByRelatedTypeAndRelatedIdOrderByFileIdAsc(
@@ -216,7 +216,7 @@ class FileMetadataServiceTest {
 
     IllegalStateException failure = new IllegalStateException("회원정보 저장 실패");
 
-    // When & Then
+    // when & then
     assertThatThrownBy(
             () ->
                 service.registerWithCallback(

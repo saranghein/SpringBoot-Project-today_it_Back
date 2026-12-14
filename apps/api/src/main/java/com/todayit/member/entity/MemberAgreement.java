@@ -7,7 +7,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
-/** 회원의 약관 동의 정보를 나타냅니다. */
+/** 회원의 약관 동의 정보를 나타낸다. */
 @Entity
 @Table(name = "member_agreement")
 public class MemberAgreement {
@@ -35,7 +35,7 @@ public class MemberAgreement {
   }
 
   /**
-   * 회원의 약관 동의 정보를 생성합니다.
+   * 회원의 약관 동의 정보를 생성한다.
    *
    * @param agreementId 약관 식별자
    * @param memberId 회원 식별자

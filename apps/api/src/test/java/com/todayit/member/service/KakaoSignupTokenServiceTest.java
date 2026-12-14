@@ -56,15 +56,15 @@ class KakaoSignupTokenServiceTest {
   @Test
   @DisplayName("이메일이 없는 Kakao 회원에게 30분짜리 가입 토큰을 발급한다")
   void issuesSignupTokenWithoutEmail() throws Exception {
-    // Given
+    // given
     KakaoIdentity identity = new KakaoIdentity("123456789", null, false);
 
     when(redisTemplate.opsForValue()).thenReturn(valueOperations);
 
-    // When
+    // when
     String token = service.issue(identity);
 
-    // Then
+    // then
     assertThat(token).matches("[A-Za-z0-9_-]{43}");
 
     ArgumentCaptor<String> keyCaptor = ArgumentCaptor.forClass(String.class);
@@ -89,15 +89,15 @@ class KakaoSignupTokenServiceTest {
   @Test
   @DisplayName("Kakao 이메일이 인증되어 있어도 Redis에 저장하지 않는다")
   void excludesVerifiedKakaoEmail() {
-    // Given
+    // given
     KakaoIdentity identity = new KakaoIdentity("123456789", "test@example.com", true);
 
     when(redisTemplate.opsForValue()).thenReturn(valueOperations);
 
-    // When
+    // when
     service.issue(identity);
 
-    // Then
+    // then
     ArgumentCaptor<String> payloadCaptor = ArgumentCaptor.forClass(String.class);
 
     verify(valueOperations).set(anyString(), payloadCaptor.capture(), eq(Duration.ofMinutes(30)));
@@ -112,10 +112,10 @@ class KakaoSignupTokenServiceTest {
   @Test
   @DisplayName("Kakao 사용자 ID가 없으면 토큰을 발급하지 않는다")
   void rejectsMissingProviderUserId() {
-    // Given
+    // given
     KakaoIdentity identity = new KakaoIdentity(null, null, false);
 
-    // When & Then
+    // when & then
     assertThatThrownBy(() -> service.issue(identity)).isInstanceOf(IllegalArgumentException.class);
 
     // 잘못된 사용자 정보는 Redis에 저장하지 않음
@@ -125,7 +125,7 @@ class KakaoSignupTokenServiceTest {
   @Test
   @DisplayName("정상적인 가입 토큰으로 Kakao 사용자 정보를 조회한다")
   void getsVerifiedIdentity() {
-    // Given
+    // given
     String signupToken = "a".repeat(43);
 
     KakaoIdentity identity = new KakaoIdentity("123456789", null, false);
@@ -135,10 +135,10 @@ class KakaoSignupTokenServiceTest {
     when(valueOperations.get(anyString()))
         .thenReturn(GENERATION + "\n" + objectMapper.writeValueAsString(identity));
 
-    // When
+    // when
     KakaoIdentity result = service.getVerifiedIdentity(signupToken);
 
-    // Then
+    // then
     assertThat(result).isEqualTo(identity);
 
     // 조회만으로 가입 토큰을 삭제하지 않음
@@ -148,13 +148,13 @@ class KakaoSignupTokenServiceTest {
   @Test
   @DisplayName("만료된 Kakao 가입 토큰은 커스텀 에러로 처리한다")
   void rejectsExpiredSignupToken() {
-    // Given
+    // given
     String signupToken = "a".repeat(43);
 
     when(redisTemplate.opsForValue()).thenReturn(valueOperations);
     when(valueOperations.get(anyString())).thenReturn(null);
 
-    // When & Then
+    // when & then
     assertThatThrownBy(() -> service.getVerifiedIdentity(signupToken))
         .isInstanceOf(BusinessException.class)
         .satisfies(
@@ -166,10 +166,10 @@ class KakaoSignupTokenServiceTest {
   @Test
   @DisplayName("가입 토큰 형식이 잘못되면 Redis를 조회하지 않는다")
   void rejectsInvalidSignupTokenFormat() {
-    // Given
+    // given
     String signupToken = "invalid-token";
 
-    // When & Then
+    // when & then
     assertThatThrownBy(() -> service.getVerifiedIdentity(signupToken))
         .isInstanceOf(BusinessException.class)
         .satisfies(
@@ -183,7 +183,7 @@ class KakaoSignupTokenServiceTest {
   @Test
   @DisplayName("Redis에 저장된 사용자 정보가 유효하지 않으면 거부한다")
   void rejectsInvalidStoredIdentity() {
-    // Given
+    // given
     String signupToken = "a".repeat(43);
 
     KakaoIdentity invalidIdentity = new KakaoIdentity(null, null, false);
@@ -193,7 +193,7 @@ class KakaoSignupTokenServiceTest {
     when(valueOperations.get(anyString()))
         .thenReturn(GENERATION + "\n" + objectMapper.writeValueAsString(invalidIdentity));
 
-    // When & Then
+    // when & then
     assertThatThrownBy(() -> service.getVerifiedIdentity(signupToken))
         .isInstanceOf(BusinessException.class)
         .satisfies(
@@ -205,18 +205,18 @@ class KakaoSignupTokenServiceTest {
   @Test
   @DisplayName("가입 완료 후 임시 토큰을 Redis에서 삭제한다")
   void invalidatesSignupToken() throws Exception {
-    // Given
+    // given
     String signupToken = "a".repeat(43);
 
-    // When
+    // when
     service.invalidate(signupToken);
 
-    // Then
+    // then
     verify(redisTemplate).delete(expectedRedisKey(signupToken));
   }
 
   /**
-   * 가입 토큰으로 예상 Redis Key를 생성합니다.
+   * 가입 토큰으로 예상 Redis Key를 생성한다.
    *
    * @param token 회원가입 임시 토큰
    * @return 예상 Redis Key
@@ -233,7 +233,7 @@ class KakaoSignupTokenServiceTest {
   @Test
   @DisplayName("탈퇴 이전 발급 세대의 Kakao 가입 토큰은 거부한다")
   void rejectsRevokedSignupToken() {
-    // Given
+    // given
     String token = "a".repeat(43);
     KakaoIdentity identity = new KakaoIdentity("123456789", null, false);
     when(redisTemplate.opsForValue()).thenReturn(valueOperations);
@@ -241,7 +241,7 @@ class KakaoSignupTokenServiceTest {
         .thenReturn(GENERATION + "\n" + objectMapper.writeValueAsString(identity));
     when(signupProofService.current(MemberProvider.KAKAO, "123456789"))
         .thenReturn("new-generation");
-    // When & Then
+    // when & then
     assertThatThrownBy(() -> service.getVerifiedIdentity(token))
         .isInstanceOfSatisfying(
             BusinessException.class,

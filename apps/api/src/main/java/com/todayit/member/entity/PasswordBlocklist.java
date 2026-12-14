@@ -9,7 +9,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
-/** 회원 비밀번호에 사용할 수 없는 금칙어 정보를 나타냅니다. */
+/** 회원 비밀번호에 사용할 수 없는 금칙어 정보를 나타낸다. */
 @Entity
 @Table(name = "password_blocklist")
 public class PasswordBlocklist {

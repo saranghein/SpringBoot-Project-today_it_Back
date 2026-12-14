@@ -5,11 +5,11 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-/** 닉네임 금칙어 정보를 조회하는 JPA Repository입니다. */
+/** 닉네임 금칙어 정보를 조회하는 JPA Repository이다. */
 public interface NicknameBlocklistRepository extends JpaRepository<NicknameBlocklist, Integer> {
 
   /**
-   * 입력 닉네임이 활성화된 금칙어 정책에 해당하는지 확인합니다.
+   * 입력 닉네임이 활성화된 금칙어 정책에 해당하는지 확인한다.
    *
    * @param nickname 확인할 닉네임
    * @return 금칙어에 해당하면 true

@@ -5,7 +5,7 @@ import com.todayit.member.service.model.KakaoLoginResult;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
- * Kakao 로그인 및 신규 회원 인증 결과입니다.
+ * Kakao 로그인 및 신규 회원 인증 결과이다.
  *
  * @param isNewMember 신규 회원 여부
  * @param signupToken 신규 회원의 임시 가입 토큰
@@ -15,17 +15,73 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param member 기존 회원의 정보
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
-@Schema(description = "Kakao 로그인 응답")
+@Schema(description = "Kakao 로그인 및 신규 회원 인증 응답입니다.")
 public record KakaoLoginResponse(
-    @Schema(description = "신규 회원 여부", example = "true") boolean isNewMember,
-    @Schema(description = "신규 회원에게 발급하는 30분 유효 임시 가입 토큰") String signupToken,
-    @Schema(description = "기존 회원에게 발급하는 Access Token") String accessToken,
-    @Schema(description = "기존 회원에게 발급하는 Refresh Token") String refreshToken,
-    @Schema(description = "Access Token 유효 시간(초)") Long expiresIn,
-    @Schema(description = "기존 회원의 정보") LoginResponse.MemberResponse member) {
+    @Schema(
+            description =
+                """
+                신규 회원 여부입니다.
+
+                - `true`: 회원가입이 필요한 신규 사용자
+                - `false`: 로그인 토큰을 발급한 기존 회원
+                """,
+            example = "true",
+            requiredMode = Schema.RequiredMode.REQUIRED)
+        boolean isNewMember,
+    @Schema(
+            description =
+                """
+                회원가입용 임시 토큰입니다.
+
+                - 신규 사용자에게만 반환하며 30분 동안 유효합니다.
+                - 기존 회원 로그인 응답에서는 생략합니다.
+                """,
+            example = "example-signup-token",
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        String signupToken,
+    @Schema(
+            description =
+                """
+                API 인증에 사용할 Access Token입니다.
+
+                - 기존 회원에게만 반환하며 신규 사용자 응답에서는 생략합니다.
+                """,
+            example = "eyJ...",
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        String accessToken,
+    @Schema(
+            description =
+                """
+                토큰 갱신 및 로그아웃에 사용할 Refresh Token입니다.
+
+                - 기존 회원에게만 반환하며 신규 사용자 응답에서는 생략합니다.
+                """,
+            example = "example-refresh-token",
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        String refreshToken,
+    @Schema(
+            description =
+                """
+                Access Token 유효 시간(초)입니다.
+
+                - 기존 회원에게만 반환하며 실제 값은 JWT 설정에 따라 달라집니다.
+                - 신규 사용자 응답에서는 생략합니다.
+                """,
+            example = "3600",
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        Long expiresIn,
+    @Schema(
+            description =
+                """
+                로그인한 회원 정보입니다.
+
+                - 기존 회원에게만 반환하며 신규 사용자 응답에서는 생략합니다.
+                """,
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        LoginResponse.MemberResponse member) {
 
   /**
-   * Kakao 로그인 서비스 결과를 API 응답 데이터로 변환합니다.
+   * Kakao 로그인 서비스 결과를 API 응답 데이터로 변환한다.
    *
    * @param result Kakao 로그인 처리 결과
    * @return 기존 회원 또는 신규 회원에 맞는 Kakao 로그인 응답

@@ -20,7 +20,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-/** 소셜 로그인 제공자의 고유 식별자로 회원을 조회하는 테스트입니다. */
+/** 소셜 로그인 제공자의 고유 식별자로 회원을 조회하는 테스트이다. */
 @Testcontainers
 @ActiveProfiles("test")
 @SpringBootTest
@@ -42,13 +42,13 @@ class MemberGoogleRepositoryTest {
   @Test
   @DisplayName("Google 회원은 비밀번호 없이 provider_user_id를 저장한다")
   void savesGoogleMember() {
-    // Given
+    // given
     Member member = Member.createGoogle("google-new-user-123", "구글테스트");
 
-    // When
+    // when
     memberRepository.saveAndFlush(member);
 
-    // Then
+    // then
     assertThat(member.getProvider()).isEqualTo(MemberProvider.GOOGLE);
     assertThat(member.getPassword()).isNull();
     assertThat(member.getProviderUserId()).isEqualTo("google-new-user-123");
@@ -74,7 +74,7 @@ class MemberGoogleRepositoryTest {
   @DisplayName("동일한 Google 사용자 ID는 중복 저장할 수 없다")
   void rejectsDuplicateGoogleProviderUserId() {
 
-    // Given
+    // given
     String googleUserId = "google-duplicate-" + UUID.randomUUID();
 
     Member firstMember = Member.createGoogle(googleUserId, "첫번째회원");
@@ -84,7 +84,7 @@ class MemberGoogleRepositoryTest {
     // 첫 번째 회원 저장
     memberRepository.saveAndFlush(firstMember);
 
-    // When & Then
+    // when & then
     // 이메일과 닉네임이 달라도 동일한 Google ID라면 UNIQUE 제약 위반
     assertThatThrownBy(() -> memberRepository.saveAndFlush(secondMember))
         .isInstanceOf(DataIntegrityViolationException.class);

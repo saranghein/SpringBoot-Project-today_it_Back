@@ -25,9 +25,9 @@ public interface FileManagementService {
   List<FileResult> upload(FileRelatedType type, String relatedId, List<MultipartFile> files);
 
   /**
-   * 파일을 업로드하고 이를 참조하는 DB 정보를 동일한 트랜잭션에서 갱신합니다.
+   * 파일을 업로드하고 이를 참조하는 DB 정보를 동일한 트랜잭션에서 갱신한다.
    *
-   * <p>후속 작업은 DB 변경만 수행해야 하며 외부 저장소 호출을 포함하지 않습니다.
+   * <p>후속 작업은 DB 변경만 수행해야 하며 외부 저장소 호출을 포함하지 않는다.
    *
    * @param type 파일 사용처
    * @param relatedId 연결 대상 식별자

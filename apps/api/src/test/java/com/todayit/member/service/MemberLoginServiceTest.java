@@ -51,7 +51,7 @@ class MemberLoginServiceTest {
   @Test
   @DisplayName("LOCAL 활성 회원의 비밀번호가 일치하면 로그인에 성공한다")
   void logsInWhenLocalActiveMemberPasswordMatches() {
-    // Given
+    // given
     String email = "test@test.com";
     String password = "password1234";
     String encodedPassword = "encoded-password";
@@ -70,10 +70,10 @@ class MemberLoginServiceTest {
     when(member.getNickname()).thenReturn(nickname);
     when(memberRepository.findRoleNamesByMemberId(memberId)).thenReturn(roles);
 
-    // When
+    // when
     MemberLoginResult result = memberLoginService.login(command);
 
-    // Then
+    // then
     assertEquals(memberId, result.memberId());
     assertEquals(nickname, result.nickname());
     assertEquals(false, result.coupleConnected());
@@ -86,7 +86,7 @@ class MemberLoginServiceTest {
   @Test
   @DisplayName("로그인 실패 횟수 초과로 잠긴 LOCAL 활성 회원은 로그인을 차단한다")
   void throwsLoginLockedExceptionWhenAccountIsLocked() {
-    // Given
+    // given
     String email = "test@test.com";
     String password = "password1234";
     LoginCommand command = new LoginCommand(email, password);
@@ -96,11 +96,11 @@ class MemberLoginServiceTest {
     when(member.isActive()).thenReturn(true);
     when(loginAttemptService.isLocked(email)).thenReturn(true);
 
-    // When
+    // when
     LoginLockedException exception =
         assertThrows(LoginLockedException.class, () -> memberLoginService.login(command));
 
-    // Then
+    // then
     assertEquals("로그인 시도 횟수를 초과했습니다. 비밀번호를 변경해주세요.", exception.getMessage());
 
     verify(passwordEncoder, never()).matches(anyString(), anyString());
@@ -111,7 +111,7 @@ class MemberLoginServiceTest {
   @Test
   @DisplayName("가입되지 않은 LOCAL 이메일은 실패 횟수를 증가시키지 않고 로그인에 실패한다")
   void throwsLoginFailedExceptionWhenLocalMemberDoesNotExist() {
-    // Given
+    // given
     String email = "test@test.com";
     String password = "password1234";
     LoginCommand command = new LoginCommand(email, password);
@@ -119,11 +119,11 @@ class MemberLoginServiceTest {
     when(memberRepository.findByEmailAndProviderForUpdate(email, MemberProvider.LOCAL))
         .thenReturn(Optional.empty());
 
-    // When
+    // when
     LoginFailedException exception =
         assertThrows(LoginFailedException.class, () -> memberLoginService.login(command));
 
-    // Then
+    // then
     assertEquals("이메일 또는 비밀번호가 올바르지 않습니다.", exception.getMessage());
 
     verify(loginAttemptService, never()).isLocked(email);
@@ -135,7 +135,7 @@ class MemberLoginServiceTest {
   @Test
   @DisplayName("탈퇴한 LOCAL 회원은 실패 횟수를 증가시키지 않고 로그인에 실패한다")
   void throwsLoginFailedExceptionWhenMemberIsInactive() {
-    // Given
+    // given
     String email = "test@test.com";
     String password = "password1234";
     LoginCommand command = new LoginCommand(email, password);
@@ -144,11 +144,11 @@ class MemberLoginServiceTest {
         .thenReturn(Optional.of(member));
     when(member.isActive()).thenReturn(false);
 
-    // When
+    // when
     LoginFailedException exception =
         assertThrows(LoginFailedException.class, () -> memberLoginService.login(command));
 
-    // Then
+    // then
     assertEquals("이메일 또는 비밀번호가 올바르지 않습니다.", exception.getMessage());
 
     verify(loginAttemptService, never()).isLocked(email);
@@ -160,7 +160,7 @@ class MemberLoginServiceTest {
   @Test
   @DisplayName("LOCAL 활성 회원의 비밀번호가 틀리면 실패 횟수를 증가시킨다")
   void recordsFailureWhenPasswordDoesNotMatch() {
-    // Given
+    // given
     String email = "test@test.com";
     String password = "wrong-password";
     String encodedPassword = "encoded-password";
@@ -174,11 +174,11 @@ class MemberLoginServiceTest {
     when(passwordEncoder.matches(password, encodedPassword)).thenReturn(false);
     when(loginAttemptService.recordFailure(email)).thenReturn(3L);
 
-    // When
+    // when
     LoginFailedException exception =
         assertThrows(LoginFailedException.class, () -> memberLoginService.login(command));
 
-    // Then
+    // then
     assertEquals("이메일 또는 비밀번호가 올바르지 않습니다.", exception.getMessage());
     assertEquals(3L, exception.getDetails().get("failureCount"));
 
@@ -189,7 +189,7 @@ class MemberLoginServiceTest {
   @Test
   @DisplayName("LOCAL 활성 회원의 5번째 비밀번호 실패 시 계정을 잠근다")
   void throwsLoginLockedExceptionOnFifthPasswordFailure() {
-    // Given
+    // given
     String email = "test@test.com";
     String password = "wrong-password";
     String encodedPassword = "encoded-password";
@@ -203,11 +203,11 @@ class MemberLoginServiceTest {
     when(passwordEncoder.matches(password, encodedPassword)).thenReturn(false);
     when(loginAttemptService.recordFailure(email)).thenReturn(5L);
 
-    // When
+    // when
     LoginLockedException exception =
         assertThrows(LoginLockedException.class, () -> memberLoginService.login(command));
 
-    // Then
+    // then
     assertEquals("로그인 시도 횟수를 초과했습니다. 비밀번호를 변경해주세요.", exception.getMessage());
 
     verify(loginAttemptService).recordFailure(email);
@@ -217,7 +217,7 @@ class MemberLoginServiceTest {
   @Test
   @DisplayName("회원에게 권한이 없으면 로그인 처리 중 예외가 발생한다")
   void throwsExceptionWhenMemberHasNoRole() {
-    // Given
+    // given
     String email = "test@test.com";
     String password = "password1234";
     String encodedPassword = "encoded-password";
@@ -233,11 +233,11 @@ class MemberLoginServiceTest {
     when(member.getId()).thenReturn(memberId);
     when(memberRepository.findRoleNamesByMemberId(memberId)).thenReturn(List.of());
 
-    // When
+    // when
     IllegalStateException exception =
         assertThrows(IllegalStateException.class, () -> memberLoginService.login(command));
 
-    // Then
+    // then
     assertEquals("회원 권한 정보가 없습니다.", exception.getMessage());
 
     verify(loginAttemptService, never()).resetFailures(email);
@@ -246,48 +246,48 @@ class MemberLoginServiceTest {
   @Test
   @DisplayName("활성 회원은 로그인 토큰 발급 전 검증에 성공한다")
   void validatesActiveMemberForTokenIssuance() {
-    // Given
+    // given
     String memberId = "member-1";
 
     when(memberRepository.findActiveStatusForUpdate(memberId)).thenReturn(Optional.of(true));
 
-    // When & Then
+    // when & then
     assertDoesNotThrow(() -> memberLoginService.validateActiveMemberForTokenIssuance(memberId));
   }
 
   @Test
   @DisplayName("비활성 회원은 로그인 토큰을 발급할 수 없다")
   void rejectsInactiveMemberForTokenIssuance() {
-    // Given
+    // given
     String memberId = "member-1";
 
     when(memberRepository.findActiveStatusForUpdate(memberId)).thenReturn(Optional.of(false));
 
-    // When
+    // when
     BusinessException exception =
         assertThrows(
             BusinessException.class,
             () -> memberLoginService.validateActiveMemberForTokenIssuance(memberId));
 
-    // Then
+    // then
     assertEquals(MemberErrorCode.MEMBER_NOT_FOUND, exception.getErrorCode());
   }
 
   @Test
   @DisplayName("존재하지 않는 회원은 로그인 토큰을 발급할 수 없다")
   void rejectsMissingMemberForTokenIssuance() {
-    // Given
+    // given
     String memberId = "missing-member";
 
     when(memberRepository.findActiveStatusForUpdate(memberId)).thenReturn(Optional.empty());
 
-    // When
+    // when
     BusinessException exception =
         assertThrows(
             BusinessException.class,
             () -> memberLoginService.validateActiveMemberForTokenIssuance(memberId));
 
-    // Then
+    // then
     assertEquals(MemberErrorCode.MEMBER_NOT_FOUND, exception.getErrorCode());
   }
 }

@@ -160,7 +160,7 @@ public class SecurityConfigTest {
   @Test
   @DisplayName("공개 API는 인증 없이 접근할 수 있다")
   void allowsAnonymousAccessToPublicEndpoint() throws Exception {
-    // Given
+    // given
     String url = "/api/v1/auth/login";
 
     MemberLoginResult member = new MemberLoginResult("member-1", "테스트", false, List.of("USER"));
@@ -169,7 +169,7 @@ public class SecurityConfigTest {
 
     when(loginRequestService.login(any())).thenReturn(loginResult);
 
-    // When
+    // when
     ResultActions result =
         mockMvc.perform(
             post(url)
@@ -182,7 +182,7 @@ public class SecurityConfigTest {
                                     }
                                     """));
 
-    // Then
+    // then
     result.andExpect(status().isOk());
   }
 
@@ -246,13 +246,13 @@ public class SecurityConfigTest {
   @Test
   @DisplayName("인증되지 않은 사용자가 보호 API에 접근하면 401을 반환한다")
   void returnsUnauthorizedWhenAnonymousUserAccessesProtectedEndpoint() throws Exception {
-    // Given
+    // given
     String url = "/api/v1/security/protected";
 
-    // When
+    // when
     ResultActions result = mockMvc.perform(get(url));
 
-    // Then
+    // then
     result
         .andExpect(status().isUnauthorized())
         .andExpect(jsonPath("$.success").value(false))
@@ -264,13 +264,13 @@ public class SecurityConfigTest {
   @DisplayName("인증된 사용자가 권한이 없는 API에 접근하면 403을 반환한다")
   @WithMockUser(roles = "USER")
   void returnsForbiddenWhenAuthenticatedUserLacksRequiredRole() throws Exception {
-    // Given
+    // given
     String url = "/api/v1/security/admin/test";
 
-    // When
+    // when
     ResultActions result = mockMvc.perform(get(url));
 
-    // Then
+    // then
     result
         .andExpect(status().isForbidden())
         .andExpect(jsonPath("$.success").value(false))
@@ -282,18 +282,18 @@ public class SecurityConfigTest {
   @Test
   @DisplayName("허용된 Origin의 CORS preflight 요청은 허용한다")
   void allowsCorsPreflightRequestFromConfiguredOrigin() throws Exception {
-    // Given
+    // given
     String url = "/api/v1/auth/login";
     String origin = "https://frontend.test";
 
-    // When
+    // when
     ResultActions result =
         mockMvc.perform(
             options(url)
                 .header(HttpHeaders.ORIGIN, origin)
                 .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST"));
 
-    // Then
+    // then
     result
         .andExpect(status().isOk())
         .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, origin));
@@ -303,18 +303,18 @@ public class SecurityConfigTest {
   @Test
   @DisplayName("허용되지 않은 Origin의 CORS preflight 요청은 차단한다")
   void rejectsCorsPreflightRequestFromUnconfiguredOrigin() throws Exception {
-    // Given
+    // given
     String url = "/api/v1/auth/login";
     String origin = "https://not-allowed.test";
 
-    // When
+    // when
     ResultActions result =
         mockMvc.perform(
             options(url)
                 .header(HttpHeaders.ORIGIN, origin)
                 .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST"));
 
-    // Then
+    // then
     result
         .andExpect(status().isForbidden())
         .andExpect(header().doesNotExist(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
@@ -349,14 +349,14 @@ public class SecurityConfigTest {
         throws Exception {
 
       return http
-          // SecurityFilterChain은 아래 경로에만 적용됩니다.
+          // SecurityFilterChain은 아래 경로에만 적용된다.
           .securityMatcher("/api/v1/security/admin/**")
           .csrf(csrf -> csrf.disable())
 
           // ADMIN 역할을 가진 사용자만 접근 가능
           .authorizeHttpRequests(authorize -> authorize.anyRequest().hasRole("ADMIN"))
 
-          // 실제로 작성한 401/403 Handler가 호출되는지 함께 검증합니다.
+          // 실제로 작성한 401/403 Handler가 호출되는지 함께 검증한다.
           .exceptionHandling(
               exception ->
                   exception
@@ -369,7 +369,7 @@ public class SecurityConfigTest {
   @Test
   @DisplayName("유효한 Access Token과 로그인 세션이 있으면 보호 API에 접근할 수 있다")
   void allowsAccessWithValidAccessTokenAndActiveSession() throws Exception {
-    // Given
+    // given
     String url = "/api/v1/security/protected";
     String accessToken = "access-token";
     String memberId = "member-1";
@@ -386,18 +386,18 @@ public class SecurityConfigTest {
 
     when(jwtTokenProvider.getRoles(accessToken)).thenReturn(roles);
 
-    // When
+    // when
     ResultActions result =
         mockMvc.perform(get(url).header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken));
 
-    // Then
+    // then
     result.andExpect(status().isOk());
   }
 
   @Test
   @DisplayName("로그인 세션이 삭제된 Access Token으로 보호 API에 접근하면 401을 반환한다")
   void returnsUnauthorizedWhenLoginSessionIsDeleted() throws Exception {
-    // Given
+    // given
     String url = "/api/v1/security/protected";
     String accessToken = "access-token";
     String memberId = "member-1";
@@ -411,11 +411,11 @@ public class SecurityConfigTest {
 
     when(refreshTokenService.isSessionActive(sessionId, memberId)).thenReturn(false);
 
-    // When
+    // when
     ResultActions result =
         mockMvc.perform(get(url).header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken));
 
-    // Then
+    // then
     result
         .andExpect(status().isUnauthorized())
         .andExpect(jsonPath("$.success").value(false))
@@ -426,14 +426,14 @@ public class SecurityConfigTest {
   @Test
   @DisplayName("Google 로그인 API는 Access Token 없이 호출할 수 있다")
   void allowsAnonymousGoogleLogin() throws Exception {
-    // Given
+    // given
     String redirectUri = "http://localhost:3000/oauth/google/callback";
 
     // 실제 Google 인증 대신 신규 사용자 결과를 반환하도록 설정
     when(googleLoginService.login("google-code", redirectUri))
         .thenReturn(GoogleLoginResult.newMember("signup-token"));
 
-    // When
+    // when
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/oauth/google")
@@ -446,7 +446,7 @@ public class SecurityConfigTest {
                                     }
                                     """));
 
-    // Then
+    // then
     // Authorization 헤더 없이도 Google 로그인 API에 접근 가능한지 확인
     response
         .andExpect(status().isOk())
@@ -458,14 +458,14 @@ public class SecurityConfigTest {
   @Test
   @DisplayName("Kakao 로그인 API는 Access Token 없이 호출할 수 있다")
   void allowsAnonymousKakaoLogin() throws Exception {
-    // Given
+    // given
     String redirectUri = "http://localhost:3000/oauth/kakao/callback";
 
     // 실제 Kakao 인증 대신 신규 회원 결과 반환
     when(kakaoLoginService.login("kakao-code", redirectUri))
         .thenReturn(KakaoLoginResult.newMember("signup-token"));
 
-    // When
+    // when
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/auth/oauth/kakao")
@@ -478,7 +478,7 @@ public class SecurityConfigTest {
                                     }
                                     """));
 
-    // Then
+    // then
     // Authorization 헤더 없이 접근 가능한지 확인
     response
         .andExpect(status().isOk())
@@ -490,11 +490,11 @@ public class SecurityConfigTest {
   @Test
   @DisplayName("비밀번호 재설정 API는 로그인 없이 접근할 수 있다")
   void allowsAnonymousPasswordReset() throws Exception {
-    // Given
+    // given
     // 로그인 정보 없이 접근할 요청 경로
     String path = "/api/v1/auth/password";
 
-    // When
+    // when
     ResultActions response =
         mockMvc.perform(
             patch(path)
@@ -507,17 +507,17 @@ public class SecurityConfigTest {
                                     }
                                                     """));
 
-    // Then
+    // then
     response.andExpect(status().isNoContent());
   }
 
   @Test
   @DisplayName("회원 탈퇴 POST API는 인증 없이 호출할 수 없다")
   void rejectsAnonymousMemberWithdrawal() throws Exception {
-    // Given
+    // given
     String path = "/api/v1/members/me";
 
-    // When
+    // when
     ResultActions result =
         mockMvc.perform(
             post(path)
@@ -529,7 +529,7 @@ public class SecurityConfigTest {
                                     }
                                     """));
 
-    // Then
+    // then
     result
         .andExpect(status().isUnauthorized())
         .andExpect(jsonPath("$.code").value("AUTHENTICATION_REQUIRED"));
@@ -538,7 +538,7 @@ public class SecurityConfigTest {
   @Test
   @DisplayName("변경된 이메일 인증 API는 로그인 없이 접근할 수 있다")
   void allowsAnonymousEmailVerification() throws Exception {
-    // Given
+    // given
     String invalidRequest =
         """
             {
@@ -556,7 +556,7 @@ public class SecurityConfigTest {
             }
             """;
 
-    // When & Then: 인증 오류가 아닌 요청값 검증 오류를 반환합니다.
+    // when & then: 인증 오류가 아닌 요청값 검증 오류를 반환한다.
     mockMvc
         .perform(
             post("/api/v1/auth/emails/verification")

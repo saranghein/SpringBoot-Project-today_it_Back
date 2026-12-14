@@ -13,7 +13,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Service;
 
-/** 가입 인증정보의 발급 세대와 무효화를 관리합니다. */
+/** 가입 인증정보의 발급 세대와 무효화를 관리한다. */
 @Service
 public class SignupProofService {
 
@@ -21,9 +21,9 @@ public class SignupProofService {
   private static final Duration GENERATION_TTL = Duration.ofHours(2);
 
   /**
-   * 현재 가입 인증 세대를 조회하거나 새로 생성합니다.
+   * 현재 가입 인증 세대를 조회하거나 새로 생성한다.
    *
-   * <p>기존 세대가 있으면 유효시간만 갱신합니다.
+   * <p>기존 세대가 있으면 유효시간만 갱신한다.
    */
   private static final RedisScript<String> ACQUIRE_SCRIPT =
       RedisScript.of(
@@ -43,7 +43,7 @@ public class SignupProofService {
   private final StringRedisTemplate redisTemplate;
 
   /**
-   * 가입 인증 세대 저장소를 주입받습니다.
+   * 가입 인증 세대 저장소를 주입받는다.
    *
    * @param redisTemplate 문자열 기반 Redis 접근 객체
    */
@@ -52,7 +52,7 @@ public class SignupProofService {
   }
 
   /**
-   * 가입 인증정보 발급에 사용할 세대를 확보합니다.
+   * 가입 인증정보 발급에 사용할 세대를 확보한다.
    *
    * @param provider 가입 방식
    * @param identifier 이메일 또는 소셜 계정 식별자
@@ -75,7 +75,7 @@ public class SignupProofService {
   }
 
   /**
-   * 기존 가입 인증 세대의 유효시간을 갱신하고 조회합니다.
+   * 기존 가입 인증 세대의 유효시간을 갱신하고 조회한다.
    *
    * @param provider 가입 방식
    * @param identifier 계정 식별자
@@ -86,7 +86,7 @@ public class SignupProofService {
   }
 
   /**
-   * 현재 유효한 가입 인증 세대를 조회합니다.
+   * 현재 유효한 가입 인증 세대를 조회한다.
    *
    * @param provider 가입 방식
    * @param identifier 계정 식별자
@@ -97,7 +97,7 @@ public class SignupProofService {
   }
 
   /**
-   * 기존 가입 인증 세대를 무효화합니다.
+   * 기존 가입 인증 세대를 무효화한다.
    *
    * @param provider 가입 방식
    * @param identifier 계정 식별자
@@ -107,7 +107,7 @@ public class SignupProofService {
   }
 
   /**
-   * 계정 식별자를 해싱하여 Redis Key를 생성합니다.
+   * 계정 식별자를 해싱하여 Redis Key를 생성한다.
    *
    * @param provider 가입 방식
    * @param identifier 계정 식별자

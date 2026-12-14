@@ -5,33 +5,54 @@ import com.todayit.member.entity.EmailVerificationPurpose;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
- * 이메일 인증번호 확인 요청입니다.
+ * 이메일 인증번호 확인 요청이다.
  *
  * @param email 인증할 이메일
  * @param verificationCode 사용자가 입력한 인증번호
  * @param purpose 이메일 인증 목적
  */
-@Schema(description = "이메일 인증번호 확인 요청")
+@Schema(description = "이메일 인증번호 확인 요청입니다.")
 public record EmailVerificationConfirmRequest(
     @Schema(
-            description = "인증번호를 발급받은 이메일입니다.",
+            description =
+                """
+                인증할 이메일입니다.
+
+                - 필수 입력값이며 최대 100자입니다.
+                """,
             example = "user@example.com",
             maxLength = 100,
             requiredMode = Schema.RequiredMode.REQUIRED)
         String email,
     @Schema(
-            description = "이메일로 전송된 인증번호입니다. 앞자리 0을 보존하기 위해 문자열로 전달합니다.",
+            description =
+                """
+                이메일로 전송된 인증번호입니다.
+
+                - 숫자 6자리 문자열입니다.
+                - 앞자리 0을 보존하기 위해 문자열로 전달합니다.
+                """,
             example = "012345",
+            minLength = 6,
+            maxLength = 6,
+            pattern = "^[0-9]{6}$",
             requiredMode = Schema.RequiredMode.REQUIRED)
         String verificationCode,
     @Schema(
-            description = "이메일 인증 목적입니다. SIGNUP 또는 PASSWORD_RESET을 사용합니다.",
+            description =
+                """
+                이메일 인증 목적입니다.
+
+                - `SIGNUP`: 회원가입
+                - `PASSWORD_RESET`: 비밀번호 재설정
+                - 인증번호 발급 시 사용한 목적을 전달합니다.
+                """,
             example = "SIGNUP",
             requiredMode = Schema.RequiredMode.REQUIRED)
         EmailVerificationPurpose purpose) {
 
   /**
-   * 이메일 인증번호 확인에 필요한 입력값을 검증합니다.
+   * 이메일 인증번호 확인에 필요한 입력값을 검증한다.
    *
    * @throws InvalidRequestException 필수 입력값이 없거나 이메일 길이 또는 인증번호 형식이 잘못된 경우
    */

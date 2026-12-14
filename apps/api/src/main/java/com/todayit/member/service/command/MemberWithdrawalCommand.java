@@ -1,9 +1,9 @@
 package com.todayit.member.service.command;
 
 /**
- * 회원 탈퇴 시 본인 확인에 사용하는 정보입니다.
+ * 회원 탈퇴 시 본인 확인에 사용하는 정보이다.
  *
- * <p>LOCAL 회원은 현재 비밀번호를 사용하고, 소셜 회원은 OAuth 인가 코드와 Redirect URI를 사용합니다.
+ * <p>LOCAL 회원은 현재 비밀번호를 사용하고, 소셜 회원은 OAuth 인가 코드와 Redirect URI를 사용한다.
  *
  * @param password LOCAL 회원의 현재 비밀번호
  * @param authorizationCode GOOGLE·KAKAO OAuth 인가 코드

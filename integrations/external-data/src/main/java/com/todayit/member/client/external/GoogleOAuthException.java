@@ -1,9 +1,9 @@
 package com.todayit.member.client.external;
 
-/** Google OAuth 외부 연동 중 발생한 오류입니다. */
+/** Google OAuth 외부 연동 중 발생한 오류이다. */
 public class GoogleOAuthException extends RuntimeException {
 
-  /** Google OAuth 실패 원인입니다. */
+  /** Google OAuth 실패 원인이다. */
   public enum Reason {
     INVALID_AUTHORIZATION_CODE,
     INVALID_ID_TOKEN,
@@ -13,7 +13,7 @@ public class GoogleOAuthException extends RuntimeException {
   private final Reason reason;
 
   /**
-   * Google OAuth 오류를 생성합니다.
+   * Google OAuth 오류를 생성한다.
    *
    * @param reason 실패 원인
    */
@@ -23,7 +23,7 @@ public class GoogleOAuthException extends RuntimeException {
   }
 
   /**
-   * 실제 발생한 원인 예외를 포함해 Google OAuth 오류를 생성합니다.
+   * 실제 발생한 원인 예외를 포함해 Google OAuth 오류를 생성한다.
    *
    * @param reason 실패 원인
    * @param cause 실제 오류를 발생시킨 원인 예외

@@ -5,10 +5,12 @@ import com.todayit.member.entity.MemberProvider;
 import com.todayit.member.service.command.SignupCommand;
 import com.todayit.member.util.PasswordValidator;
 import io.swagger.v3.oas.annotations.media.Schema;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * LOCAL, GOOGLE 및 KAKAO 회원가입 요청입니다.
+ * LOCAL, GOOGLE 및 KAKAO 회원가입 요청이다.
  *
  * @param provider 회원가입 방식. 생략하면 LOCAL
  * @param email LOCAL 회원 이메일
@@ -18,47 +20,133 @@ import java.util.Map;
  * @param nickname 회원 닉네임
  * @param agreements 약관 코드별 동의 여부
  */
-@Schema(description = "LOCAL, GOOGLE 및 KAKAO 통합 회원가입 요청")
+@Schema(description = "LOCAL, GOOGLE 및 KAKAO 통합 회원가입 요청입니다.")
 public record SignupRequest(
     @Schema(
-            description = "회원가입 방식입니다. LOCAL 또는 GOOGLE 및 KAKAO을 지원하며 생략 시 LOCAL입니다.",
+            description =
+                """
+                회원가입 방식입니다.
+
+                - `LOCAL`: 이메일과 비밀번호를 이용한 자체 가입
+                - `GOOGLE`: Google 소셜 가입
+                - `KAKAO`: Kakao 소셜 가입
+                - 생략하거나 `null`이면 `LOCAL`로 처리합니다.
+                """,
             example = "LOCAL",
-            defaultValue = "LOCAL")
+            defaultValue = "LOCAL",
+            nullable = true,
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
         MemberProvider provider,
-    @Schema(description = "LOCAL 회원가입 시 입력할 이메일입니다.", example = "user@example.com", maxLength = 100)
-        String email,
-    @Schema(description = "LOCAL 회원가입 시 사용할 이메일 인증 완료 토큰입니다.") String emailVerificationToken,
     @Schema(
             description =
-                "LOCAL 회원가입 비밀번호입니다. 10~72자, UTF-8 72바이트 이하이며 영문·숫자·특수문자를 각각 1개 이상 포함해야 합니다.",
-            format = "password",
-            accessMode = Schema.AccessMode.WRITE_ONLY)
-        String password,
-    @Schema(description = "GOOGLE 또는 KAKAO 인증 완료 후 발급받은 회원가입용 임시 토큰입니다.") String signupToken,
+                """
+                LOCAL 회원가입에 사용할 이메일입니다.
+
+                - LOCAL 회원은 필수이며 최대 100자입니다.
+                - GOOGLE·KAKAO 회원은 생략하거나 `null`로 전달합니다.
+                """,
+            example = "user@example.com",
+            maxLength = 100,
+            nullable = true,
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        String email,
     @Schema(
-            description = "닉네임은 앞뒤 공백 제거 후 한글, 영문, 숫자 2~8자입니다.",
+            description =
+                """
+                회원가입 목적의 이메일 인증 완료 토큰입니다.
+
+                - LOCAL 회원은 필수입니다.
+                - GOOGLE·KAKAO 회원은 생략하거나 `null`로 전달합니다.
+                """,
+            example = "example-verification-token",
+            nullable = true,
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        String emailVerificationToken,
+    @Schema(
+            description =
+                """
+                LOCAL 회원가입 비밀번호입니다.
+
+                - LOCAL 회원은 필수이며 10~72자, UTF-8 기준 최대 72바이트입니다.
+                - 영문, 숫자, ASCII 특수문자를 각각 1개 이상 포함해야 하며 금칙어는 사용할 수 없습니다.
+                - GOOGLE·KAKAO 회원은 생략하거나 `null`로 전달합니다.
+                """,
+            example = "ExamplePassword123!",
+            minLength = 10,
+            maxLength = 72,
+            format = "password",
+            accessMode = Schema.AccessMode.WRITE_ONLY,
+            nullable = true,
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        String password,
+    @Schema(
+            description =
+                """
+                소셜 회원가입용 임시 토큰입니다.
+
+                - GOOGLE·KAKAO 회원은 해당 로그인 API에서 발급받은 토큰을 필수로 전달합니다.
+                - 발급 후 30분 동안 유효합니다.
+                - LOCAL 회원은 생략하거나 `null`로 전달합니다.
+                """,
+            example = "example-signup-token",
+            nullable = true,
+            requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        String signupToken,
+    @Schema(
+            description =
+                """
+                회원 닉네임입니다.
+
+                - 앞뒤 공백 제거 후 한글, 영문, 숫자 2~8자입니다.
+                - 금칙어와 중복 닉네임은 사용할 수 없습니다.
+                """,
+            example = "오늘이",
             requiredMode = Schema.RequiredMode.REQUIRED)
         String nickname,
     @Schema(
-            description = "약관 코드별 동의 여부입니다. 필수 약관은 TOS, ACCOUNT_PRIVACY입니다.",
+            description =
+                """
+                약관 코드별 동의 여부입니다.
+
+                - 필수 약관 `TOS`, `ACCOUNT_PRIVACY`는 모두 `true`여야 합니다.
+                - 선택 약관 `PREFERENCE`, `PROFILE_IMAGE`는 생략하거나 `true` 또는 `false`로 전달합니다.
+                - 프로필 이미지를 첨부하면 `PROFILE_IMAGE`는 반드시 `true`여야 합니다.
+                - 현재 적용 중인 약관 코드만 허용하며 동의값 `null`은 허용하지 않습니다.
+                """,
+            example =
+                "{\"TOS\":true,\"ACCOUNT_PRIVACY\":true,\"PREFERENCE\":false,\"PROFILE_IMAGE\":false}",
             requiredMode = Schema.RequiredMode.REQUIRED)
         Map<String, Boolean> agreements) {
 
-  /** 가입 방식 기본값을 설정하고 닉네임을 정규화합니다. */
+  /**
+   * 가입 방식 기본값을 설정하고 닉네임을 정규화하며 약관 동의 정보를 방어적으로 복사한다.
+   *
+   * <p>약관의 null 동의값은 기존 회원가입 검증에서 처리할 수 있도록 그대로 보존한다.
+   *
+   * @param provider 회원가입 방식
+   * @param email LOCAL 회원 이메일
+   * @param emailVerificationToken LOCAL 이메일 인증 완료 토큰
+   * @param password LOCAL 회원 비밀번호
+   * @param signupToken 소셜 회원가입용 임시 토큰
+   * @param nickname 회원 닉네임
+   * @param agreements 약관 코드별 동의 여부
+   */
   public SignupRequest {
-    // provider 생략 시 기존 LOCAL 회원가입으로 처리
     if (provider == null) {
       provider = MemberProvider.LOCAL;
     }
 
-    // 회원가입 방식과 관계없이 닉네임 앞뒤 공백 제거
     if (nickname != null) {
       nickname = nickname.strip();
+    }
+
+    if (agreements != null) {
+      agreements = Collections.unmodifiableMap(new LinkedHashMap<>(agreements));
     }
   }
 
   /**
-   * 기존 LOCAL 회원가입 코드와의 호환성을 유지합니다.
+   * 기존 LOCAL 회원가입 코드와의 호환성을 유지한다.
    *
    * @param email 회원 이메일
    * @param emailVerificationToken 이메일 인증 완료 토큰
@@ -76,7 +164,7 @@ public record SignupRequest(
   }
 
   /**
-   * 회원가입 요청을 서비스 전달 모델로 변환합니다.
+   * 회원가입 요청을 서비스 전달 모델로 변환한다.
    *
    * @return 회원가입 서비스에 전달할 정보
    */
@@ -86,7 +174,7 @@ public record SignupRequest(
   }
 
   /**
-   * 회원가입 방식에 따라 필수 입력값을 검증합니다.
+   * 회원가입 방식에 따라 필수 입력값을 검증한다.
    *
    * @throws InvalidRequestException 입력값이 유효하지 않은 경우
    */
@@ -115,7 +203,7 @@ public record SignupRequest(
     }
   }
 
-  /** LOCAL 회원가입에 필요한 입력값을 확인합니다. */
+  /** LOCAL 회원가입에 필요한 입력값을 확인한다. */
   private void validateLocal() {
     if (email == null || email.isBlank()) {
       throw new InvalidRequestException("이메일은 필수입니다.");
@@ -139,7 +227,7 @@ public record SignupRequest(
     }
   }
 
-  /** GOOGLE 회원가입에 필요한 입력값을 확인합니다. */
+  /** GOOGLE 회원가입에 필요한 입력값을 확인한다. */
   private void validateGoogle() {
 
     // Google 인증 성공 시 발급받은 임시 가입 토큰 확인
@@ -154,7 +242,7 @@ public record SignupRequest(
     }
   }
 
-  /** KAKAO 회원가입에 필요한 입력값을 검증합니다. */
+  /** KAKAO 회원가입에 필요한 입력값을 검증한다. */
   private void validateKakao() {
     // Kakao 인증 완료 후 발급받은 임시 가입 토큰 필수
     if (signupToken == null || signupToken.isBlank()) {
@@ -168,7 +256,7 @@ public record SignupRequest(
     }
   }
 
-  /** 모든 가입 방식에서 사용하는 닉네임 입력값을 확인합니다. */
+  /** 모든 가입 방식에서 사용하는 닉네임 입력값을 확인한다. */
   private void validateNickname() {
     if (nickname == null || nickname.isBlank()) {
       throw new InvalidRequestException("닉네임은 필수입니다.");

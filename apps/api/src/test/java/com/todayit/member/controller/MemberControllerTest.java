@@ -18,6 +18,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.todayit.common.exception.BusinessException;
 import com.todayit.common.exception.GlobalExceptionHandler;
 import com.todayit.common.exception.InvalidRequestException;
+import com.todayit.common.file.exception.FileErrorCode;
+import com.todayit.common.file.exception.FileException;
 import com.todayit.common.pagination.PageResult;
 import com.todayit.course.entity.CourseStatus;
 import com.todayit.course.entity.CourseVisibility;
@@ -439,6 +441,28 @@ class MemberControllerTest {
   }
 
   @Test
+  @DisplayName("삭제할 프로필 파일이 이미 사라졌으면 404 FILE_NOT_FOUND를 반환한다")
+  void rejectsMissingProfileFileOnDelete() throws Exception {
+    // given
+    String memberId = "member-1";
+    when(memberProfileFacade.deleteProfileImage(memberId))
+        .thenThrow(new FileException(FileErrorCode.NOT_FOUND));
+
+    // when
+    ResultActions response =
+        mockMvc.perform(
+            delete("/api/v1/members/me/profile-image")
+                .principal(new UsernamePasswordAuthenticationToken(memberId, null)));
+
+    // then
+    response
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.success").value(false))
+        .andExpect(jsonPath("$.code").value("FILE_NOT_FOUND"))
+        .andExpect(jsonPath("$.message").value("대상에 연결된 파일을 찾을 수 없습니다."));
+  }
+
+  @Test
   @DisplayName("선호 지역을 2개 선택하면 400을 반환한다")
   void rejectsMultiplePreferredRegions() throws Exception {
     // given
@@ -606,10 +630,10 @@ class MemberControllerTest {
   @Test
   @DisplayName("회원 탈퇴 인증 정보를 전달하면 응답 본문 없이 204를 반환한다")
   void withdrawsMemberSuccessfully() throws Exception {
-    // Given
+    // given
     String memberId = "member-1";
 
-    // When
+    // when
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/members/me")
@@ -622,7 +646,7 @@ class MemberControllerTest {
                                     }
                                     """));
 
-    // Then
+    // then
     response.andExpect(status().isNoContent()).andExpect(content().string(""));
 
     verify(memberWithdrawalService)
@@ -632,10 +656,10 @@ class MemberControllerTest {
   @Test
   @DisplayName("탈퇴 인증 정보가 없으면 400 INVALID_REQUEST를 반환한다")
   void rejectsWithdrawalWithoutAuthenticationData() throws Exception {
-    // Given: 필수 인증정보가 없는 요청
+    // given: 필수 인증정보가 없는 요청
     String memberId = "member-1";
 
-    // When
+    // when
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/members/me")
@@ -643,7 +667,7 @@ class MemberControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{}"));
 
-    // Then
+    // then
     response
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
@@ -655,10 +679,10 @@ class MemberControllerTest {
   @Test
   @DisplayName("비밀번호와 OAuth 인증 정보를 동시에 전달하면 탈퇴를 거부한다")
   void rejectsMixedWithdrawalAuthenticationData() throws Exception {
-    // Given: 비밀번호와 OAuth 인증정보가 모두 있는 요청
+    // given: 비밀번호와 OAuth 인증정보가 모두 있는 요청
     String memberId = "member-1";
 
-    // When
+    // when
     ResultActions response =
         mockMvc.perform(
             post("/api/v1/members/me")
@@ -673,7 +697,7 @@ class MemberControllerTest {
                                     }
                                     """));
 
-    // Then
+    // then
     response
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
@@ -684,16 +708,16 @@ class MemberControllerTest {
   @Test
   @DisplayName("기존 DELETE 회원 탈퇴 API는 더 이상 사용할 수 없다")
   void rejectsOldDeleteWithdrawalEndpoint() throws Exception {
-    // Given: 이전 DELETE 경로를 호출하는 인증된 요청
+    // given: 이전 DELETE 경로를 호출하는 인증된 요청
     String memberId = "member-1";
 
-    // When
+    // when
     ResultActions response =
         mockMvc.perform(
             delete("/api/v1/members/me")
                 .principal(new UsernamePasswordAuthenticationToken(memberId, null)));
 
-    // Then
+    // then
     response.andExpect(status().isMethodNotAllowed());
 
     verifyNoInteractions(memberWithdrawalService);

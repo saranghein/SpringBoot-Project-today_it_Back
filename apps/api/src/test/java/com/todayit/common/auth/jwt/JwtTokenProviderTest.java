@@ -25,15 +25,15 @@ class JwtTokenProviderTest {
   @Test
   @DisplayName("회원 식별자와 여러 권한으로 Access Token을 생성한다")
   void createsAccessToken() {
-    // Given
+    // given
     String memberId = "member-1";
     List<String> roles = List.of("DEV", "USER");
     String sessionId = "session-1";
 
-    // When
+    // when
     String token = jwtTokenProvider.createAccessToken(memberId, roles, sessionId);
 
-    // Then
+    // then
     assertTrue(jwtTokenProvider.validateToken(token));
     assertEquals(memberId, jwtTokenProvider.getMemberId(token));
     assertEquals(roles, jwtTokenProvider.getRoles(token));
@@ -43,13 +43,13 @@ class JwtTokenProviderTest {
   @Test
   @DisplayName("올바르지 않은 Access Token은 유효하지 않다")
   void rejectsInvalidAccessToken() {
-    // Given
+    // given
     String invalidToken = "invalid-token";
 
-    // When
+    // when
     boolean valid = jwtTokenProvider.validateToken(invalidToken);
 
-    // Then
+    // then
     assertFalse(valid);
   }
 }

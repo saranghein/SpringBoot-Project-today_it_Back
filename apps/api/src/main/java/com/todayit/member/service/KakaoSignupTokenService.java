@@ -15,7 +15,7 @@ import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
-/** 신규 Kakao 사용자의 회원가입용 임시 토큰을 관리합니다. */
+/** 신규 Kakao 사용자의 회원가입용 임시 토큰을 관리한다. */
 @Service
 public class KakaoSignupTokenService {
   private static final int TOKEN_BYTE_LENGTH = 32;
@@ -28,7 +28,7 @@ public class KakaoSignupTokenService {
   private final SignupProofService signupProofService;
 
   /**
-   * 임시 토큰 저장에 필요한 객체를 주입받습니다.
+   * 임시 토큰 저장에 필요한 객체를 주입받는다.
    *
    * @param redisTemplate Redis 접근 객체
    * @param objectMapper Kakao 인증정보 직렬화 객체
@@ -45,11 +45,11 @@ public class KakaoSignupTokenService {
   }
 
   /**
-   * 신규 Kakao 사용자에게 회원가입용 임시 토큰을 발급합니다.
+   * 신규 Kakao 사용자에게 회원가입용 임시 토큰을 발급한다.
    *
-   * <p>토큰 원문은 Redis에 저장하지 않고 SHA-256 해시값을 Key로 사용합니다. Kakao 인증 정보는 JSON으로 저장하며 30분 후 자동 만료됩니다.
+   * <p>토큰 원문은 Redis에 저장하지 않고 SHA-256 해시값을 Key로 사용한다. Kakao 인증 정보는 JSON으로 저장하며 30분 후 자동 만료된다.
    *
-   * <p>발급 당시의 가입 인증 세대를 함께 저장하며, 회원 탈퇴로 인증 세대가 변경된 경우 기존 토큰은 사용할 수 없습니다.
+   * <p>발급 당시의 가입 인증 세대를 함께 저장하며, 회원 탈퇴로 인증 세대가 변경된 경우 기존 토큰은 사용할 수 없다.
    *
    * @param identity Kakao에서 조회한 사용자 정보
    * @return 회원가입용 임시 토큰 원문
@@ -83,9 +83,9 @@ public class KakaoSignupTokenService {
   }
 
   /**
-   * Kakao 회원가입용 임시 토큰과 발급 세대를 검증합니다.
+   * Kakao 회원가입용 임시 토큰과 발급 세대를 검증한다.
    *
-   * <p>실제 회원가입이 완료되기 전에는 토큰을 삭제하지 않습니다.
+   * <p>실제 회원가입이 완료되기 전에는 토큰을 삭제하지 않는다.
    *
    * @param signupToken Kakao 회원가입 임시 토큰
    * @return 검증된 Kakao 사용자 정보
@@ -127,9 +127,9 @@ public class KakaoSignupTokenService {
   }
 
   /**
-   * 회원가입에 사용한 임시 토큰을 무효화합니다.
+   * 회원가입에 사용한 임시 토큰을 무효화한다.
    *
-   * <p>회원가입 DB 트랜잭션이 성공한 이후 호출해야 합니다.
+   * <p>회원가입 DB 트랜잭션이 성공한 이후 호출해야 한다.
    *
    * @param signupToken 삭제할 회원가입 임시 토큰
    * @throws BusinessException 토큰 형식이 유효하지 않은 경우
@@ -140,7 +140,7 @@ public class KakaoSignupTokenService {
   }
 
   /**
-   * Kakao 회원가입에 필요한 고유 ID만 남깁니다.
+   * Kakao 회원가입에 필요한 고유 ID만 남긴다.
    *
    * @param identity Kakao 사용자 정보
    * @return 이메일을 제외한 인증 정보
@@ -159,7 +159,7 @@ public class KakaoSignupTokenService {
   }
 
   /**
-   * Redis에서 가져온 Kakao 사용자 ID를 검증합니다.
+   * Redis에서 가져온 Kakao 사용자 ID를 검증한다.
    *
    * @param identity 복원한 Kakao 사용자 정보
    * @return 유효한 인증 정보이면 true
@@ -172,7 +172,7 @@ public class KakaoSignupTokenService {
   }
 
   /**
-   * 회원가입 토큰을 검증하고 Redis Key로 변환합니다.
+   * 회원가입 토큰을 검증하고 Redis Key로 변환한다.
    *
    * @param token 회원가입 임시 토큰 원문
    * @return SHA-256 해시값이 포함된 Redis Key
@@ -188,7 +188,7 @@ public class KakaoSignupTokenService {
   }
 
   /**
-   * 회원가입 토큰을 SHA-256으로 해싱합니다.
+   * 회원가입 토큰을 SHA-256으로 해싱한다.
    *
    * @param token 해싱할 토큰
    * @return Base64URL 형식의 해시 문자열
@@ -208,7 +208,7 @@ public class KakaoSignupTokenService {
   }
 
   /**
-   * 유효하지 않은 Kakao 회원가입 토큰에 대한 업무 예외를 생성합니다.
+   * 유효하지 않은 Kakao 회원가입 토큰에 대한 업무 예외를 생성한다.
    *
    * @return Kakao 회원가입 토큰 오류
    */

@@ -8,7 +8,7 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
 
-/** Resend REST API를 사용해 이메일을 발송합니다. */
+/** Resend REST API를 사용해 이메일을 발송한다. */
 @Component
 public class ResendEmailClient {
 
@@ -19,7 +19,7 @@ public class ResendEmailClient {
   private final String from;
 
   /**
-   * Resend 이메일 발송 Client를 생성합니다.
+   * Resend 이메일 발송 Client를 생성한다.
    *
    * @param apiKey Resend API Key
    * @param from 발신 이메일 주소
@@ -36,7 +36,7 @@ public class ResendEmailClient {
   }
 
   /**
-   * 이메일 인증번호를 발송합니다.
+   * 이메일 인증번호를 발송한다.
    *
    * @param email 수신 이메일
    * @param verificationCode 이메일 인증번호

@@ -37,7 +37,7 @@ class GoogleOAuthClientTest {
   private static final String REDIRECT_URI = "http://localhost:3000/oauth/google/callback";
 
   /**
-   * Google 서버의 HTTP 응답을 가짜로 반환하는 테스트 클라이언트를 생성합니다.
+   * Google 서버의 HTTP 응답을 가짜로 반환하는 테스트 클라이언트를 생성한다.
    *
    * @param status Google 서버가 반환할 HTTP 상태
    * @return 테스트용 Google OAuth 클라이언트
@@ -56,16 +56,16 @@ class GoogleOAuthClientTest {
   @DisplayName("Google이 429를 반환하면 외부 서비스 장애로 처리한다")
   void handlesTooManyRequests() {
 
-    // Given
+    // given
     GoogleOAuthClient client = createClient(HttpStatus.TOO_MANY_REQUESTS);
 
-    // When
+    // when
     GoogleOAuthException exception =
         assertThrows(
             GoogleOAuthException.class,
             () -> client.authenticate("authorization-code", REDIRECT_URI));
 
-    // Then
+    // then
     assertEquals(Reason.PROVIDER_UNAVAILABLE, exception.getReason());
   }
 
@@ -73,15 +73,15 @@ class GoogleOAuthClientTest {
   @DisplayName("Google이 400을 반환하면 잘못된 인가 코드로 처리한다")
   void handlesBadAuthorizationCode() {
 
-    // Given
+    // given
     GoogleOAuthClient client = createClient(HttpStatus.BAD_REQUEST);
 
-    // When
+    // when
     GoogleOAuthException exception =
         assertThrows(
             GoogleOAuthException.class, () -> client.authenticate("invalid-code", REDIRECT_URI));
 
-    // Then
+    // then
     assertEquals(Reason.INVALID_AUTHORIZATION_CODE, exception.getReason());
   }
 
@@ -89,17 +89,17 @@ class GoogleOAuthClientTest {
   @DisplayName("Google 공개키 조회 실패를 외부 서비스 장애로 구분한다")
   void detectsJwkSetRetrievalFailure() {
 
-    // Given
+    // given
     // Spring Security가 공개키 조회 실패를 JwtException으로 감싼 상황
     JwtException exception =
         new JwtException(
             "JWT 검증 실패",
             new RemoteKeySourceException("Google 공개키 조회 실패", new RuntimeException("연결 시간 초과")));
 
-    // When
+    // when
     boolean result = GoogleOAuthClient.isJwkSetRetrievalFailure(exception);
 
-    // Then
+    // then
     assertTrue(result);
   }
 
@@ -107,13 +107,13 @@ class GoogleOAuthClientTest {
   @DisplayName("일반 JWT 검증 오류는 공개키 조회 장애로 분류하지 않는다")
   void doesNotClassifyInvalidJwtAsProviderFailure() {
 
-    // Given
+    // given
     JwtException exception = new BadJwtException("JWT 서명이 올바르지 않습니다.");
 
-    // When
+    // when
     boolean result = GoogleOAuthClient.isJwkSetRetrievalFailure(exception);
 
-    // Then
+    // then
     assertFalse(result);
   }
 
@@ -225,7 +225,7 @@ class GoogleOAuthClientTest {
   @Test
   @DisplayName("탈퇴용 Google 인증은 검증된 사용자와 Access Token을 반환한다")
   void authenticatesGoogleUserForWithdrawal() {
-    // Given
+    // given
     JwtDecoder jwtDecoder =
         token ->
             Jwt.withTokenValue(token)
@@ -262,11 +262,11 @@ class GoogleOAuthClientTest {
         new GoogleOAuthClient(
             builder, "test-client-id", "test-client-secret", REDIRECT_URI, jwtDecoder);
 
-    // When
+    // when
     GoogleOAuthClient.AuthenticatedGoogleUser result =
         client.authenticateForWithdrawal("authorization-code", REDIRECT_URI);
 
-    // Then
+    // then
     assertEquals("google-123", result.identity().providerUserId());
     assertEquals("google-access-token", result.accessToken());
   }
@@ -274,7 +274,7 @@ class GoogleOAuthClientTest {
   @Test
   @DisplayName("Google 권한 철회는 Revoke API에 Access Token을 폼 데이터로 전달한다")
   void revokesGoogleAccessToken() {
-    // Given
+    // given
     WebClient.Builder builder =
         WebClient.builder()
             .exchangeFunction(
@@ -284,7 +284,7 @@ class GoogleOAuthClientTest {
                   assertEquals(
                       MediaType.APPLICATION_FORM_URLENCODED, request.headers().getContentType());
 
-                  // 실제 전송되는 요청 본문을 확인합니다.
+                  // 실제 전송되는 요청 본문을 확인한다.
                   MockClientHttpRequest outgoing =
                       new MockClientHttpRequest(request.method(), request.url());
 
@@ -327,14 +327,14 @@ class GoogleOAuthClientTest {
               throw new AssertionError("Revoke에서는 ID Token을 검증하지 않습니다.");
             });
 
-    // When & Then
+    // when & then
     assertDoesNotThrow(() -> client.revoke("google-access-token"));
   }
 
   @Test
   @DisplayName("Google 권한 철회가 거부되면 외부 서비스 오류를 반환한다")
   void handlesGoogleRevokeFailure() {
-    // Given
+    // given
     WebClient.Builder builder =
         WebClient.builder()
             .exchangeFunction(
@@ -350,11 +350,11 @@ class GoogleOAuthClientTest {
               throw new AssertionError("Revoke에서는 ID Token 검증을 하지 않습니다.");
             });
 
-    // When
+    // when
     GoogleOAuthException exception =
         assertThrows(GoogleOAuthException.class, () -> client.revoke("invalid-google-token"));
 
-    // Then
+    // then
     assertEquals(Reason.PROVIDER_UNAVAILABLE, exception.getReason());
   }
 
@@ -419,7 +419,7 @@ class GoogleOAuthClientTest {
   @Test
   @DisplayName("Access Token이 없는 응답은 기존 로그인에서는 허용하지만 탈퇴 인증에서는 거부한다")
   void requiresAccessTokenOnlyForWithdrawal() {
-    // Given
+    // given
     JwtDecoder jwtDecoder =
         token ->
             Jwt.withTokenValue(token)
@@ -445,7 +445,7 @@ class GoogleOAuthClientTest {
         new GoogleOAuthClient(
             builder, "test-client-id", "test-client-secret", REDIRECT_URI, jwtDecoder);
 
-    // When & Then
+    // when & then
     GoogleIdentity identity = client.authenticate("login-code", REDIRECT_URI);
 
     assertEquals("google-123", identity.providerUserId());

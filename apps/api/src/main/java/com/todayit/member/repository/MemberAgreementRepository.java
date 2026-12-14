@@ -5,11 +5,11 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-/** 회원의 약관 동의 정보를 저장하는 JPA Repository입니다. */
+/** 회원의 약관 동의 정보를 저장하는 JPA Repository이다. */
 public interface MemberAgreementRepository extends JpaRepository<MemberAgreement, Integer> {
 
   /**
-   * 회원이 현재 적용 중인 약관에 동의했는지 확인합니다.
+   * 회원이 현재 적용 중인 약관에 동의했는지 확인한다.
    *
    * @param memberId 회원 식별자
    * @param agreementCode 확인할 약관 코드

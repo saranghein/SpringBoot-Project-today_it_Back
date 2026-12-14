@@ -7,7 +7,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
-/** 회원에게 부여된 권한 정보를 나타냅니다. */
+/** 회원에게 부여된 권한 정보를 나타낸다. */
 @Entity
 @Table(name = "member_roles")
 public class MemberRole {
@@ -31,7 +31,7 @@ public class MemberRole {
   }
 
   /**
-   * 회원에게 부여할 권한 정보를 생성합니다.
+   * 회원에게 부여할 권한 정보를 생성한다.
    *
    * @param memberId 회원 식별자
    * @param roleId 권한 식별자

@@ -28,11 +28,11 @@ import org.springframework.web.reactive.function.client.WebClientException;
 import reactor.core.publisher.Mono;
 
 /**
- * Google OAuth 인가 코드 교환, ID Token 검증 및 OAuth 권한 철회를 담당합니다.
+ * Google OAuth 인가 코드 교환, ID Token 검증 및 OAuth 권한 철회를 담당한다.
  *
- * <p>일반 로그인에서는 검증된 Google 계정 정보만 반환합니다. 회원 탈퇴에서는 검증된 계정 정보와 Access Token을 함께 반환하여 권한 철회에 사용합니다.
+ * <p>일반 로그인에서는 검증된 Google 계정 정보만 반환한다. 회원 탈퇴에서는 검증된 계정 정보와 Access Token을 함께 반환하여 권한 철회에 사용한다.
  *
- * <p>소셜 Access Token은 DB나 Redis에 저장하지 않습니다.
+ * <p>소셜 Access Token은 DB나 Redis에 저장하지 않는다.
  */
 public class GoogleOAuthClient {
 
@@ -51,20 +51,20 @@ public class GoogleOAuthClient {
   private final Set<String> redirectUris;
 
   /**
-   * Google 인증을 완료한 사용자와 권한 철회용 Access Token입니다.
+   * Google 인증을 완료한 사용자와 권한 철회용 Access Token이다.
    *
-   * <p>Access Token은 탈퇴 요청을 처리하는 동안에만 사용하며 DB나 Redis에 저장하지 않습니다.
+   * <p>Access Token은 탈퇴 요청을 처리하는 동안에만 사용하며 DB나 Redis에 저장하지 않는다.
    *
    * @param identity 검증된 Google 사용자 정보
    * @param accessToken Google OAuth Access Token
    */
   public record AuthenticatedGoogleUser(GoogleIdentity identity, String accessToken) {}
 
-  /** Google 토큰 교환 응답에서 사용하는 내부 값입니다. */
+  /** Google 토큰 교환 응답에서 사용하는 내부 값이다. */
   private record GoogleTokenResponse(String idToken, String accessToken) {}
 
   /**
-   * Google OAuth 클라이언트를 생성합니다.
+   * Google OAuth 클라이언트를 생성한다.
    *
    * @param webClientBuilder HTTP 클라이언트 빌더
    * @param clientId Google OAuth Client ID
@@ -82,9 +82,9 @@ public class GoogleOAuthClient {
   }
 
   /**
-   * 테스트에서 JWT 검증기를 주입할 수 있도록 제공하는 생성자입니다.
+   * 테스트에서 JWT 검증기를 주입할 수 있도록 제공하는 생성자이다.
    *
-   * <p>패키지 내부에서만 사용할 수 있습니다.
+   * <p>패키지 내부에서만 사용할 수 있다.
    */
   GoogleOAuthClient(
       WebClient.Builder webClientBuilder,
@@ -107,7 +107,7 @@ public class GoogleOAuthClient {
   }
 
   /**
-   * Google 공개키를 사용해 ID Token을 검증할 JWT Decoder를 생성합니다.
+   * Google 공개키를 사용해 ID Token을 검증할 JWT Decoder를 생성한다.
    *
    * @return Google 공개키 기반 JWT 검증기
    */
@@ -125,9 +125,9 @@ public class GoogleOAuthClient {
   }
 
   /**
-   * Google 인가 코드를 교환하고 사용자 정보를 검증합니다.
+   * Google 인가 코드를 교환하고 사용자 정보를 검증한다.
    *
-   * <p>기존 로그인 및 회원가입 흐름은 검증된 사용자 정보만 사용합니다.
+   * <p>기존 로그인 및 회원가입 흐름은 검증된 사용자 정보만 사용한다.
    *
    * @param authorizationCode Google 인가 코드
    * @param requestedRedirectUri 인증 요청에 사용한 Redirect URI
@@ -140,7 +140,7 @@ public class GoogleOAuthClient {
   }
 
   /**
-   * Google 인가 코드 교환과 ID Token 검증을 공통으로 수행합니다.
+   * Google 인가 코드 교환과 ID Token 검증을 공통으로 수행한다.
    *
    * @param authorizationCode Google 인가 코드
    * @param requestedRedirectUri 인증 요청 시 사용한 Redirect URI
@@ -215,7 +215,7 @@ public class GoogleOAuthClient {
   }
 
   /**
-   * JWT 검증 실패의 원인이 Google 공개키 조회 오류인지 확인합니다.
+   * JWT 검증 실패의 원인이 Google 공개키 조회 오류인지 확인한다.
    *
    * @param exception JWT 검증 과정에서 발생한 예외
    * @return 공개키 조회 실패이면 true
@@ -239,9 +239,9 @@ public class GoogleOAuthClient {
   }
 
   /**
-   * Google 인가 코드를 ID Token으로 교환합니다.
+   * Google 인가 코드를 ID Token으로 교환한다.
    *
-   * <p>WebClient의 오류 처리 기능을 사용해 HTTP 오류, 네트워크 장애 및 응답 시간 초과를 Google OAuth 커스텀 예외로 변환합니다.
+   * <p>WebClient의 오류 처리 기능을 사용해 HTTP 오류, 네트워크 장애 및 응답 시간 초과를 Google OAuth 커스텀 예외로 변환한다.
    *
    * @param authorizationCode Google 인가 코드
    * @param requestedRedirectUri 검증된 Redirect URI
@@ -314,7 +314,7 @@ public class GoogleOAuthClient {
     }
 
     // 기존 로그인과의 호환성을 위해 Access Token 누락 여부는
-    // 탈퇴용 authenticateForWithdrawal()에서 별도로 검증합니다.
+    // 탈퇴용 authenticateForWithdrawal()에서 별도로 검증한다.
     String accessToken =
         response.get("access_token") instanceof String value && !value.isBlank() ? value : null;
 
@@ -322,10 +322,10 @@ public class GoogleOAuthClient {
   }
 
   /**
-   * Google 인가 코드를 검증하고 탈퇴에 필요한 Access Token을 함께 반환합니다.
+   * Google 인가 코드를 검증하고 탈퇴에 필요한 Access Token을 함께 반환한다.
    *
-   * <p>기존 로그인에서 사용하는 ID Token 검증을 재사용합니다. 인증 결과의 Access Token은 현재 회원의 Google 계정 일치 여부를 확인한 뒤 권한 철회에
-   * 사용합니다.
+   * <p>기존 로그인에서 사용하는 ID Token 검증을 재사용한다. 인증 결과의 Access Token은 현재 회원의 Google 계정 일치 여부를 확인한 뒤 권한 철회에
+   * 사용한다.
    *
    * @param authorizationCode 탈퇴용 OAuth 인증 과정에서 발급받은 인가 코드
    * @param requestedRedirectUri 인가 코드 발급에 사용한 Redirect URI
@@ -347,11 +347,11 @@ public class GoogleOAuthClient {
   }
 
   /**
-   * Google OAuth Access Token을 사용해 서비스에 부여된 OAuth 권한을 철회합니다.
+   * Google OAuth Access Token을 사용해 서비스에 부여된 OAuth 권한을 철회한다.
    *
-   * <p>탈퇴 전에 Google ID Token으로 현재 Today-it 회원과 동일한 계정임을 확인한 뒤 호출해야 합니다.
+   * <p>탈퇴 전에 Google ID Token으로 현재 Today-it 회원과 동일한 계정임을 확인한 뒤 호출해야 한다.
    *
-   * <p>Google 권한 철회는 해당 OAuth 프로젝트에 부여된 권한에도 영향을 줄 수 있습니다.
+   * <p>Google 권한 철회는 해당 OAuth 프로젝트에 부여된 권한에도 영향을 줄 수 있다.
    *
    * @param accessToken 탈퇴용 인증에서 새로 발급받은 Google Access Token
    * @throws GoogleOAuthException 토큰 오류 또는 Google 권한 철회 요청 실패

@@ -4,14 +4,14 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** 업무 규칙 위반을 나타내는 공통 예외입니다. */
+/** 업무 규칙 위반을 나타내는 공통 예외이다. */
 public class BusinessException extends RuntimeException {
 
   private final ErrorCode errorCode;
   private final Map<String, Object> details;
 
   /**
-   * 오류 코드의 기본 메시지로 업무 예외를 생성합니다.
+   * 오류 코드의 기본 메시지로 업무 예외를 생성한다.
    *
    * @param errorCode 오류 코드
    */
@@ -20,7 +20,7 @@ public class BusinessException extends RuntimeException {
   }
 
   /**
-   * 지정한 메시지로 업무 예외를 생성합니다.
+   * 지정한 메시지로 업무 예외를 생성한다.
    *
    * @param errorCode 오류 코드
    * @param message 외부에 전달할 오류 메시지
@@ -30,7 +30,7 @@ public class BusinessException extends RuntimeException {
   }
 
   /**
-   * 추가 응답 정보를 포함한 업무 예외를 생성합니다.
+   * 추가 응답 정보를 포함한 업무 예외를 생성한다.
    *
    * @param errorCode 오류 코드
    * @param details 오류와 함께 전달할 추가 정보
@@ -53,7 +53,7 @@ public class BusinessException extends RuntimeException {
   }
 
   /**
-   * 예외의 오류 코드를 반환합니다.
+   * 예외의 오류 코드를 반환한다.
    *
    * @return 오류 코드
    */
@@ -62,7 +62,7 @@ public class BusinessException extends RuntimeException {
   }
 
   /**
-   * 오류 응답에 추가할 정보를 반환합니다.
+   * 오류 응답에 추가할 정보를 반환한다.
    *
    * @return 추가 오류 정보
    */

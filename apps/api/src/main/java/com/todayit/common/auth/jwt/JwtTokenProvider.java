@@ -12,7 +12,7 @@ import java.util.List;
 import javax.crypto.SecretKey;
 import org.springframework.stereotype.Component;
 
-/** Access Token 생성과 검증을 담당합니다. */
+/** Access Token 생성과 검증을 담당한다. */
 @Component
 public class JwtTokenProvider {
 
@@ -29,7 +29,7 @@ public class JwtTokenProvider {
   private static final String SESSION_ID_CLAIM = "sid";
 
   /**
-   * JWT 설정값으로 토큰 서명 키와 만료 시간을 준비합니다.
+   * JWT 설정값으로 토큰 서명 키와 만료 시간을 준비한다.
    *
    * @param properties JWT 설정값
    */
@@ -41,7 +41,7 @@ public class JwtTokenProvider {
   }
 
   /**
-   * 회원 식별자, 권한 목록, 로그인 세션으로 Access Token을 생성합니다.
+   * 회원 식별자, 권한 목록, 로그인 세션으로 Access Token을 생성한다.
    *
    * @param memberId 회원 식별자
    * @param roles 회원 권한 목록
@@ -65,7 +65,7 @@ public class JwtTokenProvider {
   }
 
   /**
-   * Access Token에서 로그인 세션 식별자를 가져옵니다.
+   * Access Token에서 로그인 세션 식별자를 가져온다.
    *
    * @param token Access Token
    * @return 로그인 세션 식별자
@@ -75,7 +75,7 @@ public class JwtTokenProvider {
   }
 
   /**
-   * Access Token에서 회원 식별자를 가져옵니다.
+   * Access Token에서 회원 식별자를 가져온다.
    *
    * @param token Access Token
    * @return 회원 식별자
@@ -86,7 +86,7 @@ public class JwtTokenProvider {
   }
 
   /**
-   * Access Token에서 회원 권한 목록을 가져옵니다.
+   * Access Token에서 회원 권한 목록을 가져온다.
    *
    * @param token Access Token
    * @return 회원 권한 목록
@@ -102,7 +102,7 @@ public class JwtTokenProvider {
   }
 
   /**
-   * Access Token의 서명과 만료 여부를 확인합니다.
+   * Access Token의 서명과 만료 여부를 확인한다.
    *
    * @param token 확인할 Access Token
    * @return 유효한 토큰이면 true
@@ -119,7 +119,7 @@ public class JwtTokenProvider {
   }
 
   /**
-   * Access Token의 유효 시간을 초 단위로 반환합니다.
+   * Access Token의 유효 시간을 초 단위로 반환한다.
    *
    * @return Access Token 유효 시간
    */

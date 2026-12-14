@@ -45,7 +45,7 @@ class GoogleOAuthIdTokenTest {
   }
 
   /**
-   * RSA 키 쌍을 생성합니다.
+   * RSA 키 쌍을 생성한다.
    *
    * @return 테스트용 RSA 키 쌍
    */
@@ -56,7 +56,7 @@ class GoogleOAuthIdTokenTest {
   }
 
   /**
-   * 테스트용 Google ID Token을 생성하고 RSA 개인키로 서명합니다.
+   * 테스트용 Google ID Token을 생성하고 RSA 개인키로 서명한다.
    *
    * @param signingKeys 서명에 사용할 키
    * @param issuer 토큰 발급자
@@ -95,7 +95,7 @@ class GoogleOAuthIdTokenTest {
   }
 
   /**
-   * Google 토큰 발급 응답을 모의하고 실제 RSA 서명 검증기를 사용합니다.
+   * Google 토큰 발급 응답을 모의하고 실제 RSA 서명 검증기를 사용한다.
    *
    * @param idToken 검증할 JWT
    * @return 테스트용 Google OAuth 클라이언트
@@ -120,7 +120,7 @@ class GoogleOAuthIdTokenTest {
   }
 
   /**
-   * 유효한 Google ID Token을 생성합니다.
+   * 유효한 Google ID Token을 생성한다.
    *
    * @return 유효한 JWT 문자열
    */
@@ -133,13 +133,13 @@ class GoogleOAuthIdTokenTest {
   @ValueSource(strings = {"https://accounts.google.com", "accounts.google.com"})
   @DisplayName("Google에서 허용하는 두 issuer는 인증에 성공한다")
   void authenticatesValidGoogleIdToken(String issuer) throws Exception {
-    // Given
+    // given
     GoogleOAuthClient client = createClient(validIdToken(issuer));
 
-    // When
+    // when
     GoogleIdentity identity = client.authenticate("authorization-code", REDIRECT_URI);
 
-    // Then
+    // then
     assertEquals("google-user-123", identity.providerUserId());
     assertNull(identity.email());
     assertFalse(identity.emailVerified());
@@ -156,19 +156,19 @@ class GoogleOAuthIdTokenTest {
   void rejectsInvalidClaims(String issuer, String audience, String authorizedParty, boolean expired)
       throws JOSEException {
 
-    // Given
+    // given
     Instant expiresAt = Instant.now().plusSeconds(expired ? -300 : 3600);
 
     String token = signedIdToken(trustedKeys, issuer, audience, authorizedParty, expiresAt);
 
-    // When & Then
+    // when & then
     assertInvalidIdToken(token);
   }
 
   @Test
   @DisplayName("신뢰하지 않는 개인키로 서명한 ID Token은 거부한다")
   void rejectsInvalidSignature() throws Exception {
-    // Given
+    // given
     KeyPair untrustedKeys = generateKeyPair();
 
     String token =
@@ -179,11 +179,11 @@ class GoogleOAuthIdTokenTest {
             CLIENT_ID,
             Instant.now().plusSeconds(3600));
 
-    // When & Then
+    // when & then
     assertInvalidIdToken(token);
   }
 
-  /** 유효하지 않은 ID Token이 인증 실패로 처리되는지 확인합니다. */
+  /** 유효하지 않은 ID Token이 인증 실패로 처리되는지 확인한다. */
   private void assertInvalidIdToken(String token) {
     GoogleOAuthException exception =
         assertThrows(

@@ -8,6 +8,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -15,9 +17,11 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-/** Access Token을 확인하고 로그인한 회원 정보를 Spring Security에 등록합니다. */
+/** Access Token을 확인하고 로그인한 회원 정보를 Spring Security에 등록한다. */
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
+
+  private static final Logger LOG = LoggerFactory.getLogger(JwtAuthenticationFilter.class);
 
   private static final String BEARER_PREFIX = "Bearer ";
 
@@ -25,7 +29,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
   private final RefreshTokenService refreshTokenService;
 
   /**
-   * JWT 검증기와 로그인 세션 관리 서비스를 받습니다.
+   * JWT 검증기와 로그인 세션 관리 서비스를 받는다.
    *
    * @param jwtTokenProvider Access Token 검증기
    * @param refreshTokenService 로그인 세션 관리 Service
@@ -55,6 +59,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     // Access Token 서명과 만료 시간 확인
     if (!jwtTokenProvider.validateToken(accessToken)) {
+      LOG.debug("JWT 인증 거부: reason=invalidAccessToken");
       filterChain.doFilter(request, response);
       return;
     }
@@ -65,6 +70,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     String sessionId = jwtTokenProvider.getSessionId(accessToken);
 
     if (memberId == null || sessionId == null) {
+      LOG.debug("JWT 인증 거부: reason=missingClaims");
       filterChain.doFilter(request, response);
       return;
     }
@@ -73,6 +79,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     // 로그아웃 또는 회원 탈퇴로 삭제된 세션이면 인증하지 않음
     // 비밀번호 재설정은 현재 정책상 기존 로그인 세션을 유지함
     if (!refreshTokenService.isSessionActive(sessionId, memberId)) {
+      LOG.debug("JWT 인증 거부: reason=inactiveSession");
       filterChain.doFilter(request, response);
       return;
     }
@@ -81,6 +88,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     List<String> roles = jwtTokenProvider.getRoles(accessToken);
 
     if (roles.isEmpty()) {
+      LOG.debug("JWT 인증 거부: reason=emptyRoles");
       filterChain.doFilter(request, response);
       return;
     }

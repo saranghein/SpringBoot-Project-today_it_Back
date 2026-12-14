@@ -17,7 +17,7 @@ import java.util.UUID;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
-/** 로그인에 필요한 회원 정보를 나타냅니다. */
+/** 로그인에 필요한 회원 정보를 나타낸다. */
 @Entity
 @Table(name = "member")
 public class Member {
@@ -67,7 +67,7 @@ public class Member {
   @Column(name = "updated_at")
   private LocalDateTime updatedAt;
 
-  // 실제 회원 탈퇴가 완료된 시각이며, 단순 비활성 상태와 구분합니다.
+  // 실제 회원 탈퇴가 완료된 시각이며, 단순 비활성 상태와 구분한다.
   @Column(name = "withdrawn_at")
   private LocalDateTime withdrawnAt;
 
@@ -102,7 +102,7 @@ public class Member {
       "https://res.cloudinary.com/xmb52jrp/image/upload/v1793191339/default_profile.png";
 
   /**
-   * 이메일과 비밀번호를 사용하는 로컬 회원을 생성합니다.
+   * 이메일과 비밀번호를 사용하는 로컬 회원을 생성한다.
    *
    * @param email 회원 이메일
    * @param encodedPassword 암호화된 비밀번호
@@ -122,9 +122,9 @@ public class Member {
   }
 
   /**
-   * Google 인증을 완료한 사용자의 회원 정보를 생성합니다.
+   * Google 인증을 완료한 사용자의 회원 정보를 생성한다.
    *
-   * <p>Google 회원은 자체 비밀번호를 저장하지 않고, Google 계정 고유 ID를 provider_user_id에 저장합니다.
+   * <p>Google 회원은 자체 비밀번호를 저장하지 않고, Google 계정 고유 ID를 provider_user_id에 저장한다.
    *
    * @param providerUserId Google 계정 고유 식별자(sub)
    * @param nickname 사용자가 등록한 닉네임
@@ -144,9 +144,9 @@ public class Member {
   }
 
   /**
-   * Kakao 인증을 완료한 사용자의 회원 정보를 생성합니다.
+   * Kakao 인증을 완료한 사용자의 회원 정보를 생성한다.
    *
-   * <p>Kakao 회원은 자체 비밀번호를 저장하지 않으며, 이메일이 없어도 Kakao 계정 고유 ID로 식별합니다.
+   * <p>Kakao 회원은 자체 비밀번호를 저장하지 않으며, 이메일이 없어도 Kakao 계정 고유 ID로 식별한다.
    *
    * @param providerUserId Kakao 계정 고유 식별자
    * @param nickname 사용자가 등록한 닉네임
@@ -218,7 +218,7 @@ public class Member {
   }
 
   /**
-   * 회원이 선택한 선호 테마 이름 목록을 반환합니다.
+   * 회원이 선택한 선호 테마 이름 목록을 반환한다.
    *
    * @return 선호 테마 이름 목록, 설정하지 않았으면 빈 목록
    */
@@ -231,7 +231,7 @@ public class Member {
   }
 
   /**
-   * 회원이 등록한 프로필 이미지 URL을 반환합니다.
+   * 회원이 등록한 프로필 이미지 URL을 반환한다.
    *
    * @return 등록한 이미지 URL, 기본 이미지 상태라면 null
    */

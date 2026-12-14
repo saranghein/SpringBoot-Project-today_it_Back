@@ -19,7 +19,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-/** 이메일이 없는 Kakao 회원의 저장과 조회를 검증합니다. */
+/** 이메일이 없는 Kakao 회원의 저장과 조회를 검증한다. */
 @Testcontainers
 @ActiveProfiles("test")
 @SpringBootTest
@@ -40,7 +40,7 @@ class MemberKakaoRepositoryTest {
   @Test
   @DisplayName("이메일이 없는 서로 다른 Kakao 회원을 저장하고 조회한다")
   void savesKakaoMembersWithoutEmail() {
-    // Given
+    // given
     String firstKakaoId = "kakao-" + UUID.randomUUID();
     String secondKakaoId = "kakao-" + UUID.randomUUID();
 
@@ -48,7 +48,7 @@ class MemberKakaoRepositoryTest {
 
     Member second = Member.createKakao(secondKakaoId, "카카오회원2");
 
-    // When
+    // when
     memberRepository.saveAndFlush(first);
     memberRepository.saveAndFlush(second);
 
@@ -58,7 +58,7 @@ class MemberKakaoRepositoryTest {
     var secondMember =
         memberRepository.findByProviderAndProviderUserId(MemberProvider.KAKAO, secondKakaoId);
 
-    // Then
+    // then
     assertThat(firstMember).isPresent();
     assertThat(secondMember).isPresent();
 
@@ -76,7 +76,7 @@ class MemberKakaoRepositoryTest {
   @Test
   @DisplayName("동일한 Kakao 사용자 ID는 중복 저장할 수 없다")
   void rejectsDuplicateKakaoProviderUserId() {
-    // Given
+    // given
     String kakaoId = "123456789";
 
     Member first = Member.createKakao(kakaoId, "카카오회원1");
@@ -85,7 +85,7 @@ class MemberKakaoRepositoryTest {
 
     memberRepository.saveAndFlush(first);
 
-    // When & Then
+    // when & then
     assertThatThrownBy(() -> memberRepository.saveAndFlush(second))
         .isInstanceOf(DataIntegrityViolationException.class);
   }

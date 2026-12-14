@@ -5,7 +5,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * 회원 프로필 조회 및 수정 결과입니다.
+ * 회원 프로필 조회 및 수정 결과이다.
  *
  * @param memberId 회원 식별자
  * @param email 회원 이메일, 소셜 회원은 null
@@ -24,7 +24,7 @@ public record MemberProfileDetailsResult(
     List<String> preferredThemes,
     LocalDateTime updatedAt) {
 
-  /** 선호 지역과 테마 목록을 불변으로 보관합니다. */
+  /** 선호 지역과 테마 목록을 불변으로 보관한다. */
   public MemberProfileDetailsResult {
     preferredRegions = List.copyOf(preferredRegions);
     preferredThemes = List.copyOf(preferredThemes);
