@@ -35,6 +35,16 @@ jobs:
       - name: 전체 검사
         run: ./gradlew check --no-daemon
 
+  compose-check:
+    name: Compose 및 워커 배포 검사
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: 배포 구성 검증
+        run: bash deploy/scripts/check-compose.sh
+
   actionlint:
     name: GitHub Actions 문법 검사
     runs-on: ubuntu-latest

@@ -32,7 +32,7 @@ import com.todayit.place.client.external.PlaceSourceException.Reason;
 import com.todayit.place.client.external.tourapi.TourApiRequestBudget;
 import com.todayit.place.ingestion.batch.PlaceCollectionBatchService;
 import com.todayit.place.ingestion.batch.PlaceCollectionBatchService.Result;
-import com.todayit.place.ingestion.service.PlaceScheduledJobService.JobType;
+import com.todayit.place.ingestion.service.PlaceScheduledJobFacade.JobType;
 import com.todayit.place.ingestion.service.model.PlaceIngestionResult;
 import com.todayit.place.raw.config.RawCollectionProperties;
 import com.todayit.place.raw.config.TourApiRawCollectionRunner;
@@ -110,7 +110,7 @@ class PlaceScheduledJobPostgresTest {
   @MockitoBean(name = "tourApiBudgetClock", enforceOverride = true)
   private Clock budgetClock;
 
-  @Autowired private PlaceScheduledJobService jobs;
+  @Autowired private PlaceScheduledJobFacade jobs;
   @Autowired private PlaceCollectionBatchService batch;
   @Autowired private TourApiRequestBudget budget;
   @Autowired private TourApiCollectionPlanService plan;
@@ -525,14 +525,15 @@ class PlaceScheduledJobPostgresTest {
     doThrow(new IllegalStateException("fixture"))
         .when(collection)
         .prepareTargets(anyLong(), anyInt(), anyList());
-    when(ingestion.retryFailedTourApi(10)).thenReturn(new PlaceIngestionResult(0, 0, 0, 0, 0, 0));
+    when(ingestion.retryFailed("TOUR_API", 10))
+        .thenReturn(new PlaceIngestionResult(0, 0, 0, 0, 0, 0));
 
     // when
     jobs.execute(JobType.COLLECT_AND_INGEST);
     boolean retried = jobs.execute(JobType.RETRY_FAILED);
 
     // then
-    verify(ingestion).retryFailedTourApi(10);
+    verify(ingestion).retryFailed("TOUR_API", 10);
     org.mockito.Mockito.verifyNoMoreInteractions(ingestion);
     assertThat(
             jdbc.queryForObject(
@@ -560,7 +561,8 @@ class PlaceScheduledJobPostgresTest {
   /** 재처리는 외부 수집 없이 실패 원본만 처리하는지 확인합니다. */
   @Test
   void retryJobDoesNotCallExternalCollection() {
-    when(ingestion.retryFailedTourApi(10)).thenReturn(new PlaceIngestionResult(2, 1, 0, 0, 0, 1));
+    when(ingestion.retryFailed("TOUR_API", 10))
+        .thenReturn(new PlaceIngestionResult(2, 1, 0, 0, 0, 1));
     jobs.execute(JobType.RETRY_FAILED);
     verifyNoInteractions(collection);
     assertThat(jdbc.queryForMap("SELECT job_type, status, error_code FROM place_job_run"))
@@ -635,7 +637,7 @@ class PlaceScheduledJobPostgresTest {
     new TransactionTemplate(transactionManager)
         .executeWithoutResult(
             status -> {
-              history.start(JobType.RETRY_FAILED.name());
+              history.start(JobType.RETRY_FAILED.name(), "TOUR_API");
               status.setRollbackOnly();
             });
     assertThat(jdbc.queryForObject("SELECT status FROM place_job_run", String.class))

@@ -4,17 +4,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.todayit.dataworker.DataWorkerApplication;
 import com.todayit.place.client.external.PlaceDataSource;
+import com.todayit.place.client.external.PlaceDataSource.Component;
 import com.todayit.place.client.external.PlaceDataSource.SourceComponent;
 import com.todayit.place.client.external.PlaceDataSource.SourceComponentRequest;
 import com.todayit.place.client.external.PlaceDataSource.SourceItem;
 import com.todayit.place.client.external.PlaceDataSource.SourceKey;
 import com.todayit.place.client.external.PlaceDataSource.SourcePage;
+import com.todayit.place.client.external.PlaceDataSource.SourcePageRequest;
 import com.todayit.place.client.external.PlaceDataSourceRegistry;
+import com.todayit.place.client.external.PlaceSourceException;
 import com.todayit.place.client.external.PlaceSourceException.Reason;
+import com.todayit.place.client.external.culture.CulturePlaceDataSource;
+import com.todayit.place.client.external.redtable.RedtablePlaceDataSource;
 import com.todayit.place.ingestion.config.PlaceUpsertProperties;
 import com.todayit.place.ingestion.config.PlaceUpsertRunner;
 import com.todayit.place.ingestion.service.DatabasePlaceRegionQueryService;
@@ -27,13 +33,19 @@ import com.todayit.place.ingestion.service.model.PlaceUpsertResult;
 import com.todayit.place.raw.config.NationwideCollectionProperties;
 import com.todayit.place.raw.config.RawCollectionProperties;
 import com.todayit.place.raw.config.TourApiRawCollectionRunner;
+import com.todayit.place.raw.service.CultureDetailProgressService;
+import com.todayit.place.raw.service.CultureRawCollectionService;
 import com.todayit.place.raw.service.ExternalPlaceRawCommandService;
 import com.todayit.place.raw.service.PlaceNormalizationQueryService;
+import com.todayit.place.raw.service.PlaceSourceProgressService;
+import com.todayit.place.raw.service.RedtableRawCollectionService;
+import com.todayit.place.raw.service.RedtableRawCommandService;
 import com.todayit.place.raw.service.TourApiCollectionPlanService;
 import com.todayit.place.raw.service.TourApiCollectionTargetQueryService;
 import com.todayit.place.raw.service.TourApiRawCollectionService;
 import com.todayit.place.raw.service.model.PlaceNormalizationResult;
 import com.todayit.place.raw.service.model.PlaceNormalizationResult.Status;
+import com.todayit.place.raw.service.model.RawCollectionResult;
 import com.todayit.place.service.model.NormalizedPlace;
 import com.todayit.place.service.model.NormalizedPlace.Category;
 import com.todayit.place.service.model.NormalizedPlace.Image;
@@ -93,6 +105,9 @@ class PostgresPlaceSourceRepositoryTest {
   @Autowired private JdbcTemplate jdbc;
   @Autowired private PlaceIngestionService ingestionService;
   @Autowired private ExternalPlaceRawCommandService rawStore;
+  @Autowired private PlaceSourceProgressService progress;
+  @Autowired private RedtableRawCommandService redtableCommands;
+  @Autowired private CultureDetailProgressService details;
   @Autowired private PlaceNormalizationQueryService normalization;
   @Autowired private TourApiRawCollectionService collection;
   @Autowired private DataSource dataSource;
@@ -102,6 +117,193 @@ class PostgresPlaceSourceRepositoryTest {
   private com.todayit.place.ingestion.service.PlaceIngestionFailureService failureService;
 
   private int regionId;
+
+  @Test
+  @DisplayName("여러 문화시설 목록에 있는 같은 seq를 한 번 조회하고 장소와 대표 이미지를 반영한다")
+  void collectsCultureListsAndDetailsBeforeIngestion() {
+    // given
+    CulturePlaceDataSource culture = mock(CulturePlaceDataSource.class);
+    when(culture.sourceKey()).thenReturn(new SourceKey("CULTURE", "culture-art-spaces"));
+    when(culture.fetchPage(culturePage("museum", "")))
+        .thenReturn(new SourcePage(List.of(cultureItem("0007")), "v1:2", 2, Instant.EPOCH));
+    when(culture.fetchPage(culturePage("museum", "v1:2")))
+        .thenReturn(new SourcePage(List.of(cultureItem("0008")), "", 2, Instant.EPOCH));
+    when(culture.fetchPage(culturePage("artgallery", "")))
+        .thenReturn(new SourcePage(List.of(cultureItem("0007")), "", 1, Instant.EPOCH));
+    when(culture.fetchPage(culturePage("library", "")))
+        .thenReturn(new SourcePage(List.of(cultureItem("0009")), "", 1, Instant.EPOCH));
+    when(culture.fetchComponent(cultureDetail("0007")))
+        .thenReturn(cultureComponent("0007", "미술관", "서울 종로구 예시로 1"));
+    when(culture.fetchComponent(cultureDetail("0008")))
+        .thenThrow(new PlaceSourceException(Reason.INVALID_RESPONSE));
+    when(culture.fetchComponent(cultureDetail("0009")))
+        .thenReturn(cultureComponent("0009", "도서관", "서울특별시 종로구 예시로 1"));
+    CultureRawCollectionService cultureCollection =
+        new CultureRawCollectionService(culture, progress, details);
+
+    // when
+    RawCollectionResult collected =
+        cultureCollection.collect(List.of("museum", "artgallery", "library"));
+    PlaceIngestionResult result = ingestionService.ingestChanged("CULTURE", 2);
+
+    // then
+    verify(culture).fetchComponent(cultureDetail("0007"));
+    assertThat(collected.succeeded()).isEqualTo(2);
+    assertThat(collected.failed()).isEqualTo(1);
+    assertThat(result.stored()).isEqualTo(1);
+    assertThat(result.reviewRequired()).isEqualTo(1);
+    assertThat(
+            jdbc.queryForList(
+                "SELECT provider || ':' || source_id FROM place_source", String.class))
+        .containsExactly("CULTURE:0007");
+    assertThat(jdbc.queryForObject("SELECT category FROM place", String.class))
+        .isEqualTo("EXHIBITION_MUSEUM");
+    assertThat(jdbc.queryForObject("SELECT latitude FROM place", BigDecimal.class))
+        .isEqualByComparingTo("37.57");
+    assertThat(jdbc.queryForObject("SELECT image_url FROM place_image", String.class))
+        .isEqualTo("https://example.test/culture.jpg");
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT status FROM external_place_raw WHERE source_id = '0008'", String.class))
+        .isEqualTo("FAILED");
+  }
+
+  @Test
+  @DisplayName("기준 지역이 없는 문화시설은 보류하고 지역 등록 후 같은 원본을 다음 적재에서 반영한다")
+  void defersMissingCultureRegionAndUsesTheMostSpecificRegisteredDistrict() {
+    // given
+    CulturePlaceDataSource culture = mock(CulturePlaceDataSource.class);
+    when(culture.sourceKey()).thenReturn(new SourceKey("CULTURE", "culture-art-spaces"));
+    when(culture.fetchPage(culturePage("performingplace", "")))
+        .thenReturn(new SourcePage(List.of(cultureItem("0011")), "", 1, Instant.EPOCH));
+    when(culture.fetchComponent(cultureDetail("0011")))
+        .thenReturn(cultureComponent("0011", "공연장", "경기 수원시 장안구 예시로 1"));
+    new CultureRawCollectionService(culture, progress, details).collect(List.of("performingplace"));
+
+    // when
+    PlaceIngestionResult before = ingestionService.ingestChanged("CULTURE", 2);
+    jdbc.update(
+        "INSERT INTO region (sido_code, sigungu_code, sido_name, sigungu_name) VALUES ('41', '110', '경기도', '수원시')");
+    Integer district =
+        jdbc.queryForObject(
+            "INSERT INTO region (sido_code, sigungu_code, sido_name, sigungu_name) VALUES ('41', '111', '경기도', '수원시 장안구') RETURNING region_id",
+            Integer.class);
+    when(regions.findRegionId("41", "111")).thenReturn(Optional.of(district));
+    PlaceIngestionResult after = ingestionService.ingestChanged("CULTURE", 2);
+
+    // then
+    assertThat(before.regionMissing()).isEqualTo(1);
+    assertThat(after.stored()).isEqualTo(1);
+    assertThat(jdbc.queryForObject("SELECT region_id FROM region_place", Integer.class))
+        .isEqualTo(district);
+  }
+
+  private SourcePageRequest culturePage(String type, String cursor) {
+    return new SourcePageRequest(Component.BASIC, cursor, 100, Map.of("facility", type));
+  }
+
+  private SourceItem cultureItem(String id) {
+    return new SourceItem(
+        id,
+        """
+        {"seq":"%s","gpsX":"126.98","gpsY":"37.57"}
+        """
+            .formatted(id));
+  }
+
+  private SourceComponentRequest cultureDetail(String id) {
+    return new SourceComponentRequest(id, Component.BASIC, Map.of());
+  }
+
+  private SourceComponent cultureComponent(String id, String type, String address) {
+    return new SourceComponent(
+        id,
+        Component.BASIC,
+        """
+        [{"seq":"%s","culClName":"%s","culName":"표본 문화시설","culAddr":"%s",
+        "culCont":"<p>시설 소개</p>","culViewImg1":"https://example.test/culture.jpg"}]
+        """
+            .formatted(id, type, address),
+        Instant.EPOCH);
+  }
+
+  @Test
+  @DisplayName("레드테이블 목록을 식당 ID로 합쳐 적재하고 같은 원본의 재반영을 건너뛴다")
+  void collectsAndAppliesRedtableWithoutRequeueingUnchangedRows() {
+    // given
+    RedtablePlaceDataSource redtable = mock(RedtablePlaceDataSource.class);
+    when(redtable.sourceKey()).thenReturn(new SourceKey("REDTABLE", "seoul-restaurants"));
+    String basic =
+        """
+        {"RSTR_ID":"001","RSTR_NM":"표본 식당","RSTR_RDNMADR":"서울특별시 종로구 예시로 1",
+        "RSTR_LA":"37.57","RSTR_LO":"126.98","BSNS_LCNC_NM":"일반음식점"}
+        """;
+    String operations =
+        """
+        {"RSTR_ID":"001","BSNS_TM_CN":"11:00~15:00"}
+        """;
+    String firstImage =
+        """
+        {"RSTR_ID":"001","RSTR_IMG_URL":"https://example.test/a.jpg"}
+        """;
+    String secondImage =
+        """
+        {"RSTR_ID":"001","RSTR_IMG_URL":"https://example.test/b.jpg"}
+        """;
+    when(redtable.fetchPage(new SourcePageRequest(Component.BASIC, "", 1, Map.of())))
+        .thenReturn(redtablePage("", 1, basic));
+    when(redtable.fetchPage(new SourcePageRequest(Component.INTRODUCTION, "", 1, Map.of())))
+        .thenReturn(redtablePage("", 1, operations));
+    when(redtable.fetchPage(new SourcePageRequest(Component.IMAGES, "", 1, Map.of())))
+        .thenReturn(redtablePage("v1:2", 2, firstImage), redtablePage("v1:2", 2, secondImage));
+    when(redtable.fetchPage(new SourcePageRequest(Component.IMAGES, "v1:2", 1, Map.of())))
+        .thenReturn(redtablePage("", 2, secondImage), redtablePage("", 2, firstImage));
+    RedtableRawCollectionService redtableCollection =
+        new RedtableRawCollectionService(redtable, redtableCommands, progress);
+
+    // when
+    int collected = redtableCollection.collect();
+    PlaceIngestionResult first = ingestionService.ingestChanged("REDTABLE", 10);
+    redtableCollection.collect();
+    PlaceIngestionResult repeated = ingestionService.ingestChanged("REDTABLE", 10);
+
+    // then
+    assertThat(collected).isEqualTo(1);
+    assertThat(first.stored()).isEqualTo(1);
+    assertThat(repeated.total()).isZero();
+    assertThat(jdbc.queryForObject("SELECT provider FROM place_source", String.class))
+        .isEqualTo("REDTABLE");
+    assertThat(
+            jdbc.queryForObject("SELECT visitor_info ->> 'OPENING_HOURS' FROM place", String.class))
+        .isEqualTo("11:00~15:00");
+    assertThat(jdbc.queryForList("SELECT image_url FROM place_image", String.class))
+        .containsExactlyInAnyOrder("https://example.test/a.jpg", "https://example.test/b.jpg");
+  }
+
+  @Test
+  @DisplayName("레드테이블 목록 수집이 중단되면 기존 원본을 보존한다")
+  void keepsPreviousRawWhenRedtableCollectionFails() {
+    // given
+    rawStore.saveSuccess("REDTABLE", "001", "{}", Instant.parse("2026-10-25T00:00:00Z"));
+    RedtablePlaceDataSource redtable = mock(RedtablePlaceDataSource.class);
+    when(redtable.fetchPage(new SourcePageRequest(Component.BASIC, "", 1, Map.of())))
+        .thenReturn(redtablePage("", 1, "{\"RSTR_ID\":\"001\"}"));
+    when(redtable.fetchPage(new SourcePageRequest(Component.INTRODUCTION, "", 1, Map.of())))
+        .thenThrow(new PlaceSourceException(Reason.TRANSIENT));
+    RedtableRawCollectionService redtableCollection =
+        new RedtableRawCollectionService(redtable, redtableCommands, progress);
+
+    // when / then
+    assertThatThrownBy(redtableCollection::collect).isInstanceOf(PlaceSourceException.class);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT CAST(payload AS text) FROM external_place_raw", String.class))
+        .isEqualTo("{}");
+  }
+
+  private SourcePage redtablePage(String next, long total, String payload) {
+    return new SourcePage(List.of(new SourceItem("001", payload)), next, total, Instant.EPOCH);
+  }
 
   /**
    * 격리된 PostgreSQL 컨테이너의 접속 정보를 테스트 컨텍스트에 등록합니다.
@@ -121,6 +323,7 @@ class PostgresPlaceSourceRepositoryTest {
     // 이 연결은 테스트 전용 컨테이너이며 실행 환경의 사용자 DB 설정을 사용하지 않습니다.
     for (String table :
         List.of(
+            "place_source_collection",
             "place_scrap",
             "place_member_like",
             "place_image",
@@ -219,7 +422,7 @@ class PostgresPlaceSourceRepositoryTest {
     PlaceUpsertRunner upsert =
         new PlaceUpsertRunner(
             ingestionService,
-            new PlaceUpsertProperties(true, true, 3, PlaceUpsertProperties.Mode.SAMPLE),
+            new PlaceUpsertProperties(true, true, 3, PlaceUpsertProperties.Mode.SAMPLE, "TOUR_API"),
             lock,
             false);
 
@@ -691,7 +894,12 @@ class PostgresPlaceSourceRepositoryTest {
     PlaceNormalizationResult normal = normalized("001", "공원", null);
     PlaceNormalizationResult actual =
         new PlaceNormalizationResult(
-            rawId, normal.sourceId(), normal.status(), normal.reason(), normal.place());
+            rawId,
+            normal.provider(),
+            normal.sourceId(),
+            normal.status(),
+            normal.reason(),
+            normal.place());
     TransactionTemplate transaction = new TransactionTemplate(transactionManager);
 
     // when
@@ -1001,7 +1209,7 @@ class PostgresPlaceSourceRepositoryTest {
             description,
             Map.of(),
             List.of(new Image("https://example.com/candidate.jpg", null, null, null, null)));
-    return new PlaceNormalizationResult(1, sourceId, Status.NORMALIZED, null, place);
+    return new PlaceNormalizationResult(1, "TOUR_API", sourceId, Status.NORMALIZED, null, place);
   }
 
   /**
@@ -1027,7 +1235,12 @@ class PostgresPlaceSourceRepositoryTest {
             place.introduction(),
             List.of(images));
     return new PlaceNormalizationResult(
-        result.rawId(), result.sourceId(), result.status(), result.reason(), changed);
+        result.rawId(),
+        result.provider(),
+        result.sourceId(),
+        result.status(),
+        result.reason(),
+        changed);
   }
 
   /**

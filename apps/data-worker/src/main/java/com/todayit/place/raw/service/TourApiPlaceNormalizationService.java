@@ -10,6 +10,7 @@ import com.todayit.place.raw.support.TourApiIntroductionMapping;
 import com.todayit.place.service.model.NormalizedPlace;
 import com.todayit.place.service.model.NormalizedPlace.Category;
 import com.todayit.place.service.model.NormalizedPlace.Image;
+import com.todayit.place.service.model.PlaceProvider;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.URI;
@@ -23,22 +24,28 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** 저장된 TourAPI 원본만 정제합니다. 외부 호출·DB 저장·지역 ID 조회를 수행하지 않습니다. */
+/** 저장된 TourAPI 원본만 정제한다. 외부 호출·DB 저장·지역 ID 조회를 수행하지 않는다. */
 @Service
-public class TourApiPlaceNormalizationService {
+public class TourApiPlaceNormalizationService implements PlaceNormalizer {
 
   private static final BigDecimal MAX_LATITUDE = new BigDecimal("90");
   private static final BigDecimal MAX_LONGITUDE = new BigDecimal("180");
   private final JsonMapper json = JsonMapper.builder().build();
 
+  @Override
+  public String provider() {
+    return PlaceProvider.TOUR_API.name();
+  }
+
   /**
-   * 원본을 변경하지 않고 필수값·허용 분류·지역 코드 형식을 검사합니다.
+   * 원본을 변경하지 않고 필수값·허용 분류·지역 코드 형식을 검사한다.
    *
    * @param raw 저장된 원본 스냅샷
    * @return 정상 변환 또는 원문을 포함하지 않는 보류·제외 사유
    */
+  @Override
   public PlaceNormalizationResult normalize(RawPlaceSnapshot raw) {
-    if (!"TOUR_API".equals(raw.provider())) {
+    if (!provider().equals(raw.provider())) {
       return result(raw, Status.EXCLUDED, Reason.UNSUPPORTED_PROVIDER, null);
     }
     if (!"SUCCESS".equals(raw.status())) {
@@ -108,7 +115,7 @@ public class TourApiPlaceNormalizationService {
   }
 
   /**
-   * 공통 소개만 일반 텍스트로 변환합니다. 소개가 없다고 장소명을 복사하거나 문장을 생성하지 않습니다.
+   * 공통 소개만 일반 텍스트로 변환한다. 소개가 없다고 장소명을 복사하거나 문장을 생성하지 않는다.
    *
    * @param common 공통 상세 객체
    * @return 일반 텍스트 소개 또는 null
@@ -118,7 +125,7 @@ public class TourApiPlaceNormalizationService {
   }
 
   /**
-   * 원본 URL의 정확한 일치로 중복을 제거하고 최초 순서와 권리 메타데이터를 보존합니다.
+   * 원본 URL의 정확한 일치로 중복을 제거하고 최초 순서와 권리 메타데이터를 보존한다.
    *
    * @param rows 이미지 상세 배열
    * @return 불변 이미지 후보 목록
@@ -144,7 +151,7 @@ public class TourApiPlaceNormalizationService {
   }
 
   /**
-   * URL은 다운로드하지 않고 구조만 검사합니다. 쿼리 변경·HTTP 승격 등으로 원천 주소를 변형하지 않습니다.
+   * URL은 다운로드하지 않고 구조만 검사한다. 쿼리 변경·HTTP 승격 등으로 원천 주소를 변형하지 않는다.
    *
    * @param value 원천 URL
    * @param required 필수 URL인지 여부
@@ -172,7 +179,7 @@ public class TourApiPlaceNormalizationService {
   }
 
   /**
-   * 선택 원천 필드가 비었으면 null로 표현합니다.
+   * 선택 원천 필드가 비었으면 null로 표현한다.
    *
    * @param value 정리한 문자열
    * @return 선택 값 또는 null
@@ -182,7 +189,7 @@ public class TourApiPlaceNormalizationService {
   }
 
   /**
-   * 완전한 성공 원본의 구성 요소와 장소 식별자를 확인합니다.
+   * 완전한 성공 원본의 구성 요소와 장소 식별자를 확인한다.
    *
    * @param sourceId 저장 행의 공급원 장소 ID
    * @param payload 저장된 JSON
@@ -210,7 +217,7 @@ public class TourApiPlaceNormalizationService {
   }
 
   /**
-   * JSON 파싱 오류를 원문과 분리합니다.
+   * JSON 파싱 오류를 원문과 분리한다.
    *
    * @param payload 원본 JSON
    * @return 파싱한 값
@@ -228,7 +235,7 @@ public class TourApiPlaceNormalizationService {
   }
 
   /**
-   * 문자열 또는 숫자의 앞뒤 공백만 제거합니다. 배열·객체를 문자열로 변환하지 않습니다.
+   * 문자열 또는 숫자의 앞뒤 공백만 제거한다. 배열·객체를 문자열로 변환하지 않는다.
    *
    * @param node 필드를 가진 객체
    * @param field 필드 이름
@@ -247,7 +254,7 @@ public class TourApiPlaceNormalizationService {
   }
 
   /**
-   * 두 값이 같은 응답에 모두 있는지 확인합니다. 부분 쌍은 다른 응답과 합치지 않습니다.
+   * 두 값이 같은 응답에 모두 있는지 확인한다. 부분 쌍은 다른 응답과 합치지 않는다.
    *
    * @param node 후보 응답 객체
    * @param first 첫 필드
@@ -259,7 +266,7 @@ public class TourApiPlaceNormalizationService {
   }
 
   /**
-   * DB의 문자 수 제한을 UTF-16 길이가 아닌 Unicode code point 수로 검사합니다.
+   * DB의 문자 수 제한을 UTF-16 길이가 아닌 Unicode code point 수로 검사한다.
    *
    * @param value 정제한 문자열
    * @param maximum 최대 문자 수
@@ -273,7 +280,7 @@ public class TourApiPlaceNormalizationService {
   }
 
   /**
-   * 원래 범위를 검사한 뒤 소수점 8자리로 반올림합니다. 국내 장소의 0 좌표는 미등록으로 처리합니다.
+   * 원래 범위를 검사한 뒤 소수점 8자리로 반올림한다. 국내 장소의 0 좌표는 미등록으로 처리한다.
    *
    * @param value 좌표 스칼라 값
    * @param maximum 절댓값 허용 상한
@@ -297,7 +304,7 @@ public class TourApiPlaceNormalizationService {
   }
 
   /**
-   * 원본 내용 대신 원본 식별자만 결과에 전달합니다.
+   * 원본 내용 대신 원본 식별자만 결과에 전달한다.
    *
    * @param raw 원본 스냅샷
    * @param status 정제 상태
@@ -307,15 +314,16 @@ public class TourApiPlaceNormalizationService {
    */
   private PlaceNormalizationResult result(
       RawPlaceSnapshot raw, Status status, Reason reason, NormalizedPlace place) {
-    return new PlaceNormalizationResult(raw.rawId(), raw.sourceId(), status, reason, place);
+    return new PlaceNormalizationResult(
+        raw.rawId(), raw.provider(), raw.sourceId(), status, reason, place);
   }
 
-  /** 원문 메시지를 포함하지 않는 내부 검증 중단 신호입니다. */
+  /** 원문 메시지를 포함하지 않는 내부 검증 중단 신호다. */
   private static final class InvalidValue extends RuntimeException {
     private final Reason reason;
 
     /**
-     * 실패 분류만 보존합니다.
+     * 실패 분류만 보존한다.
      *
      * @param reason 안전한 정제 실패 사유
      */

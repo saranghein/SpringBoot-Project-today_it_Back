@@ -64,6 +64,7 @@ class PlaceUpsertRunnerTest {
           assertThat(properties.runEnabled()).isTrue();
           assertThat(properties.limit()).isEqualTo(10);
           assertThat(properties.mode()).isEqualTo(PlaceUpsertProperties.Mode.SAMPLE);
+          assertThat(properties.provider()).isEqualTo("TOUR_API");
           verifyNoInteractions(service);
         });
   }
@@ -118,11 +119,13 @@ class PlaceUpsertRunnerTest {
   void writesOnlyWhenRunnerIsInvokedAndFailsAfterPartialStorageFailure() {
     // given
     PlaceIngestionService service = mock(PlaceIngestionService.class);
-    when(service.ingestTourApi(10)).thenReturn(new PlaceIngestionResult(2, 1, 0, 0, 0, 1));
+    when(service.ingestSample("TOUR_API", 10))
+        .thenReturn(new PlaceIngestionResult(2, 1, 0, 0, 0, 1));
     PlaceUpsertRunner runner =
         new PlaceUpsertRunner(
             service,
-            new PlaceUpsertProperties(true, true, 10, PlaceUpsertProperties.Mode.SAMPLE),
+            new PlaceUpsertProperties(
+                true, true, 10, PlaceUpsertProperties.Mode.SAMPLE, "TOUR_API"),
             lock,
             false);
 
@@ -133,7 +136,7 @@ class PlaceUpsertRunnerTest {
     assertThat(failure)
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("stored=1, failed=1");
-    verify(service).ingestTourApi(10);
+    verify(service).ingestSample("TOUR_API", 10);
   }
 
   @Test
@@ -141,13 +144,14 @@ class PlaceUpsertRunnerTest {
   void noCandidatesOrOnlyDeferredRowsCompletesNormally() {
     // given
     PlaceIngestionService service = mock(PlaceIngestionService.class);
-    when(service.ingestTourApi(10))
+    when(service.ingestSample("TOUR_API", 10))
         .thenReturn(new PlaceIngestionResult(0, 0, 0, 0, 0, 0))
         .thenReturn(new PlaceIngestionResult(3, 0, 1, 1, 1, 0));
     PlaceUpsertRunner runner =
         new PlaceUpsertRunner(
             service,
-            new PlaceUpsertProperties(true, true, 10, PlaceUpsertProperties.Mode.SAMPLE),
+            new PlaceUpsertProperties(
+                true, true, 10, PlaceUpsertProperties.Mode.SAMPLE, "TOUR_API"),
             lock,
             false);
 
@@ -172,7 +176,8 @@ class PlaceUpsertRunnerTest {
     PlaceUpsertRunner runner =
         new PlaceUpsertRunner(
             service,
-            new PlaceUpsertProperties(true, true, 10, PlaceUpsertProperties.Mode.SAMPLE),
+            new PlaceUpsertProperties(
+                true, true, 10, PlaceUpsertProperties.Mode.SAMPLE, "TOUR_API"),
             lock,
             false);
 
@@ -189,7 +194,7 @@ class PlaceUpsertRunnerTest {
   void fullModeBindsAndReportsPartialFailureAfterCompleteTraversal() {
     // given
     PlaceIngestionService service = mock(PlaceIngestionService.class);
-    when(service.ingestAllTourApi(2)).thenReturn(new PlaceIngestionResult(20, 18, 0, 1, 0, 1));
+    when(service.ingestAll("TOUR_API", 2)).thenReturn(new PlaceIngestionResult(20, 18, 0, 1, 0, 1));
     ApplicationContextRunner contextRunner =
         new ApplicationContextRunner()
             .withUserConfiguration(PlaceUpsertRunner.class)
@@ -216,7 +221,7 @@ class PlaceUpsertRunnerTest {
           assertThat(failure)
               .isInstanceOf(IllegalStateException.class)
               .hasMessageContaining("stored=18, failed=1");
-          verify(service).ingestAllTourApi(2);
+          verify(service).ingestAll("TOUR_API", 2);
           org.mockito.Mockito.verifyNoMoreInteractions(service);
         });
   }
@@ -226,11 +231,13 @@ class PlaceUpsertRunnerTest {
   void retryModeUsesPendingFailuresOnlyAndEmptySetIsNormal() {
     // given
     PlaceIngestionService service = mock(PlaceIngestionService.class);
-    when(service.retryFailedTourApi(10)).thenReturn(new PlaceIngestionResult(0, 0, 0, 0, 0, 0));
+    when(service.retryFailed("TOUR_API", 10))
+        .thenReturn(new PlaceIngestionResult(0, 0, 0, 0, 0, 0));
     PlaceUpsertRunner runner =
         new PlaceUpsertRunner(
             service,
-            new PlaceUpsertProperties(true, true, 10, PlaceUpsertProperties.Mode.RETRY_FAILED),
+            new PlaceUpsertProperties(
+                true, true, 10, PlaceUpsertProperties.Mode.RETRY_FAILED, "TOUR_API"),
             lock,
             false);
 
@@ -238,7 +245,7 @@ class PlaceUpsertRunnerTest {
     runner.run(new DefaultApplicationArguments());
 
     // then
-    verify(service).retryFailedTourApi(10);
+    verify(service).retryFailed("TOUR_API", 10);
     org.mockito.Mockito.verifyNoMoreInteractions(service);
   }
 }

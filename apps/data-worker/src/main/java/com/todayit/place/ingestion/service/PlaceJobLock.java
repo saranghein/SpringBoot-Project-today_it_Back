@@ -14,7 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 /** 자동 커밋 연결의 세션 잠금으로 수동·정기 작업의 중복 실행을 방지한다. */
 @Service
 @ConditionalOnExpression(
-    "${todayit.place.schedule.enabled:false} or ${todayit.place.collection.enabled:false} or ${todayit.place.upsert.run-enabled:false}")
+    "${todayit.place.schedule.enabled:false} or ${todayit.place.collection.enabled:false} or ${todayit.place.upsert.run-enabled:false} or ${todayit.place.redtable.collection.enabled:false} or ${todayit.place.culture.collection.enabled:false}")
 public class PlaceJobLock {
 
   private static final long LOCK_KEY = 748614921L;

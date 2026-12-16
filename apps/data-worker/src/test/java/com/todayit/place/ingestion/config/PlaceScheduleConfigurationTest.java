@@ -8,8 +8,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.todayit.place.ingestion.service.PlaceJobHistoryService;
-import com.todayit.place.ingestion.service.PlaceScheduledJobService;
-import com.todayit.place.ingestion.service.PlaceScheduledJobService.JobType;
+import com.todayit.place.ingestion.service.PlaceScheduledJobFacade;
+import com.todayit.place.ingestion.service.PlaceScheduledJobFacade.JobType;
 import com.todayit.place.raw.config.NationwideCollectionProperties;
 import com.todayit.place.raw.config.RawCollectionProperties;
 import java.time.DateTimeException;
@@ -22,7 +22,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 class PlaceScheduleConfigurationTest {
 
   private final PlaceJobHistoryService history = mock(PlaceJobHistoryService.class);
-  private final PlaceScheduledJobService jobs = mock(PlaceScheduledJobService.class);
+  private final PlaceScheduledJobFacade jobs = mock(PlaceScheduledJobFacade.class);
   private final PlaceScheduleProperties schedule =
       new PlaceScheduleProperties(true, "0 0 3 * * *", "0 0 */6 * * *", "Asia/Seoul", null, 1);
 
@@ -231,6 +231,7 @@ class PlaceScheduleConfigurationTest {
    * @return 적재 설정
    */
   private PlaceUpsertProperties upsert(boolean enabled, boolean runEnabled) {
-    return new PlaceUpsertProperties(enabled, runEnabled, 10, PlaceUpsertProperties.Mode.FULL);
+    return new PlaceUpsertProperties(
+        enabled, runEnabled, 10, PlaceUpsertProperties.Mode.FULL, "TOUR_API");
   }
 }

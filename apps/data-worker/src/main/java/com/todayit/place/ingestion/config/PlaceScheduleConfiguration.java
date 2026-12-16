@@ -1,8 +1,8 @@
 package com.todayit.place.ingestion.config;
 
 import com.todayit.place.ingestion.service.PlaceJobHistoryService;
-import com.todayit.place.ingestion.service.PlaceScheduledJobService;
-import com.todayit.place.ingestion.service.PlaceScheduledJobService.JobType;
+import com.todayit.place.ingestion.service.PlaceScheduledJobFacade;
+import com.todayit.place.ingestion.service.PlaceScheduledJobFacade.JobType;
 import com.todayit.place.raw.config.NationwideCollectionProperties;
 import com.todayit.place.raw.config.RawCollectionProperties;
 import java.time.ZoneId;
@@ -18,7 +18,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.scheduling.support.CronExpression;
 
-/** 정기 실행을 명시적으로 켠 경우에만 스케줄러와 상시 실행 스레드를 등록합니다. */
+/** 정기 실행을 명시적으로 켠 경우에만 스케줄러와 상시 실행 스레드를 등록한다. */
 @Configuration(proxyBeanMethods = false)
 @EnableScheduling
 @EnableConfigurationProperties({
@@ -31,16 +31,16 @@ import org.springframework.scheduling.support.CronExpression;
 public class PlaceScheduleConfiguration {
 
   private static final Logger LOG = LoggerFactory.getLogger(PlaceScheduleConfiguration.class);
-  private final PlaceScheduledJobService jobs;
+  private final PlaceScheduledJobFacade jobs;
 
   /**
-   * 수동 실행과의 충돌 및 필요한 설정·Migration을 작업 시작 전에 검사합니다.
+   * 수동 실행과의 충돌 및 필요한 설정·Migration을 작업 시작 전에 검사한다.
    *
    * @param schedule 시간대와 cron 설정
    * @param collection 수집 목록·페이지 크기
    * @param nationwide 전국 수집 설정
    * @param upsert 적재 기능·묶음 크기
-   * @param tourApiEnabled 공급원 활성 여부
+   * @param sourceEnabled 정기 실행할 공급원이 하나 이상 활성화됐는지 여부
    * @param history 필요한 DB 테이블 준비 검사
    * @param jobs 정기 작업 조정 서비스
    * @throws IllegalArgumentException 수동 모드 충돌·주기·시간대·크기·수집 목록이 잘못됐을 때
@@ -50,11 +50,13 @@ public class PlaceScheduleConfiguration {
       RawCollectionProperties collection,
       NationwideCollectionProperties nationwide,
       PlaceUpsertProperties upsert,
-      @Value("${todayit.place.sources.tourapi.enabled:false}") boolean tourApiEnabled,
+      @Value(
+              "#{ ${todayit.place.sources.tourapi.enabled:false} or ${todayit.place.sources.redtable.enabled:false} or ${todayit.place.sources.culture.enabled:false} }")
+          boolean sourceEnabled,
       PlaceJobHistoryService history,
-      PlaceScheduledJobService jobs) {
-    if (collection.enabled() || upsert.runEnabled() || !upsert.enabled() || !tourApiEnabled) {
-      throw new IllegalArgumentException("정기 실행은 수동 Runner를 끄고 적재 기능과 TourAPI를 켜야 합니다.");
+      PlaceScheduledJobFacade jobs) {
+    if (collection.enabled() || upsert.runEnabled() || !upsert.enabled() || !sourceEnabled) {
+      throw new IllegalArgumentException("정기 실행은 수동 Runner를 끄고 적재 기능과 공급원을 하나 이상 켜야 합니다.");
     }
     if (collection.limit() < 1
         || collection.limit() > 10
@@ -83,7 +85,7 @@ public class PlaceScheduleConfiguration {
   }
 
   /**
-   * 자동 실행 모드에서 JVM이 유지되도록 비데몬 스레드를 사용합니다.
+   * 자동 실행 모드에서 JVM이 유지되도록 비데몬 스레드를 사용한다.
    *
    * @return 종료 시 작업 정리를 기다리는 스케줄러
    */
@@ -100,7 +102,7 @@ public class PlaceScheduleConfiguration {
     return scheduler;
   }
 
-  /** 설정한 시각에 대상 목록 전체 수집과 장소 적재를 실행합니다. */
+  /** 설정한 시각에 대상 목록 전체 수집과 장소 적재를 실행한다. */
   @Scheduled(
       cron = "${todayit.place.schedule.collect-cron:0 0 3 * * *}",
       zone = "${todayit.place.schedule.zone:Asia/Seoul}")
@@ -108,7 +110,7 @@ public class PlaceScheduleConfiguration {
     execute(JobType.COLLECT_AND_INGEST);
   }
 
-  /** 설정한 주기에 미해결 장소 저장 실패만 재적재합니다. */
+  /** 설정한 주기에 미해결 장소 저장 실패만 재적재한다. */
   @Scheduled(
       cron = "${todayit.place.schedule.retry-cron:0 0 */6 * * *}",
       zone = "${todayit.place.schedule.zone:Asia/Seoul}")
@@ -117,7 +119,7 @@ public class PlaceScheduleConfiguration {
   }
 
   /**
-   * 작업 경계의 오류를 비밀값 없이 기록하고 스케줄러의 다음 실행을 유지합니다.
+   * 작업 경계의 오류를 비밀값 없이 기록하고 스케줄러의 다음 실행을 유지한다.
    *
    * @param type 실행할 작업
    */
@@ -133,7 +135,7 @@ public class PlaceScheduleConfiguration {
   }
 
   /**
-   * 사용하지 않을 작업의 '-' 또는 유효한 Spring cron인지 검사합니다.
+   * 사용하지 않을 작업의 '-' 또는 유효한 Spring cron인지 검사한다.
    *
    * @param cron 작업 주기
    */

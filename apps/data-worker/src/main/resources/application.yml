@@ -31,7 +31,13 @@ todayit:
         enabled: ${REDTABLE_ENABLED:false}
         service-key: ${REDTABLE_SERVICE_KEY:}
         timeout: ${REDTABLE_TIMEOUT:30s}
+        budget:
+          daily-limit: ${REDTABLE_DAILY_BUDGET:1000}
+          zone: ${REDTABLE_BUDGET_ZONE:Asia/Seoul}
       culture:
         enabled: ${CULTURE_ENABLED:false}
         service-key: ${CULTURE_SERVICE_KEY:}
         timeout: ${CULTURE_TIMEOUT:30s}
+        budget:
+          daily-limit: ${CULTURE_DAILY_BUDGET:1000}
+          zone: ${CULTURE_BUDGET_ZONE:Asia/Seoul}

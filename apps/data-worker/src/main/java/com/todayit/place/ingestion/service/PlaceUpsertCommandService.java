@@ -48,7 +48,7 @@ public class PlaceUpsertCommandService {
   /**
    * 정상 정제 결과의 장소·지역 연결·이미지 URL을 반영하고 해당 원본의 적재 실패 기록을 같은 트랜잭션에서 제거합니다. 외부 API와 이미지 파일은 요청하지 않습니다.
    *
-   * @param result TourAPI 정제 결과
+   * @param result 공급원 정제 결과
    * @return 반영 또는 보류 결과
    * @throws IllegalArgumentException 정상 정제 결과에 장소 또는 원천 ID가 없을 때
    * @throws IllegalStateException 지역 또는 저장 구현이 유효하지 않은 ID를 반환할 때
@@ -58,7 +58,11 @@ public class PlaceUpsertCommandService {
     if (result.status() != PlaceNormalizationResult.Status.NORMALIZED) {
       return new PlaceUpsertResult(result.sourceId(), Status.NORMALIZATION_SKIPPED, null);
     }
-    if (result.place() == null || result.sourceId() == null || result.sourceId().isBlank()) {
+    if (result.place() == null
+        || result.provider() == null
+        || result.provider().isBlank()
+        || result.sourceId() == null
+        || result.sourceId().isBlank()) {
       throw new IllegalArgumentException("정상 정제 결과의 필수 값이 없습니다.");
     }
     NormalizedPlace place = result.place();
@@ -66,19 +70,20 @@ public class PlaceUpsertCommandService {
         regionQueryService.findRegionId(place.sidoCode(), place.sigunguCode());
     if (regionId.isEmpty()) {
       rawCommand.recordIngestionStatus(result.rawId(), RawIngestionStatus.REGION_NOT_FOUND);
-      LOG.info("PLACE_UPSERT_DEFERRED 장소 적재 보류 공급원=TOUR_API 사유=지역 미등록");
+      LOG.info("PLACE_UPSERT_DEFERRED 장소 적재 보류 공급원={} 사유=지역 미등록", result.provider());
       return new PlaceUpsertResult(result.sourceId(), Status.REGION_NOT_FOUND, null);
     }
     if (regionId.orElseThrow() <= 0) {
       throw new IllegalStateException("지역 조회 구현이 유효하지 않은 ID를 반환했습니다.");
     }
-    int placeId = repository.upsert("TOUR_API", result.sourceId(), regionId.orElseThrow(), place);
+    int placeId =
+        repository.upsert(result.provider(), result.sourceId(), regionId.orElseThrow(), place);
     if (placeId <= 0) {
       throw new IllegalStateException("장소 저장 구현이 유효하지 않은 ID를 반환했습니다.");
     }
     failureService.clearFailure(result.rawId());
     rawCommand.recordIngestionStatus(result.rawId(), RawIngestionStatus.APPLIED);
-    LOG.debug("PLACE_UPSERT_STAGED 장소 저장 처리 완료 공급원=TOUR_API 커밋 대기");
+    LOG.debug("PLACE_UPSERT_STAGED 장소 저장 처리 완료 공급원={} 커밋 대기", result.provider());
     return new PlaceUpsertResult(result.sourceId(), Status.APPLIED, placeId);
   }
 

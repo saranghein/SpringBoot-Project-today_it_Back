@@ -33,7 +33,8 @@ class PlaceIngestionServiceTest {
   private final PlaceUpsertCommandService store = mock(PlaceUpsertCommandService.class);
   private final PlaceIngestionFailureService failures = mock(PlaceIngestionFailureService.class);
   private final PlaceIngestionService service =
-      new PlaceIngestionService(query, new TourApiPlaceNormalizationService(), store, failures);
+      new PlaceIngestionService(
+          query, List.of(new TourApiPlaceNormalizationService()), store, failures);
 
   /** 커밋 성공·제외·검수·지역 보류를 각각 집계하고 건너뛴 값을 저장하지 않는지 검증합니다. */
   @Test

@@ -1,0 +1,63 @@
+services:
+  data-worker:
+    image: ${DATA_WORKER_IMAGE:-todayit-data-worker:local}
+    restart: "${DATA_WORKER_RESTART_POLICY:-no}"
+    # run --rm 뒤에 수동 작업 인수를 넘기면 정기 실행 인수 전체를 대체한다.
+    command:
+      - "--todayit.place.upsert.enabled=${PLACE_SCHEDULE_ENABLED:-false}"
+      - "--todayit.place.schedule.enabled=${PLACE_SCHEDULE_ENABLED:-false}"
+      - "--todayit.place.schedule.collect-cron=${PLACE_COLLECT_CRON:-0 0 3 * * *}"
+      - "--todayit.place.schedule.retry-cron=${PLACE_RETRY_CRON:-0 0 */6 * * *}"
+      - "--todayit.place.schedule.zone=${PLACE_SCHEDULE_ZONE:-Asia/Seoul}"
+      - "--todayit.place.schedule.incremental-start-date=${TOUR_API_INCREMENTAL_START_DATE:-}"
+      - "--todayit.place.schedule.incremental-overlap-days=${TOUR_API_INCREMENTAL_OVERLAP_DAYS:-1}"
+      - "--todayit.place.collection.limit=${PLACE_COLLECTION_LIMIT:-10}"
+      - "--todayit.place.upsert.limit=${PLACE_UPSERT_LIMIT:-10}"
+      - "--todayit.place.collection.sido-code=${TOUR_API_SIDO_CODE:-11}"
+      - "--todayit.place.collection.sigungu-code=${TOUR_API_SIGUNGU_CODE:-}"
+      - "--todayit.place.collection.content-type-id=${TOUR_API_CONTENT_TYPE_ID:-12}"
+      - "--todayit.place.collection.nationwide.enabled=${TOUR_API_NATIONWIDE_ENABLED:-false}"
+      - "--todayit.place.collection.nationwide.content-type-ids=${TOUR_API_NATIONWIDE_CONTENT_TYPE_IDS:-}"
+      - "--todayit.place.culture.collection.facilities=${CULTURE_FACILITIES:-performingplace,artgallery,museum,hall,library}"
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      DB_SCHEMA: ${POSTGRES_DB_SCHEMA:-todayit}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-todayit}?currentSchema=${POSTGRES_DB_SCHEMA:-todayit}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-todayit_app}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      SPRING_FLYWAY_ENABLED: "false"
+      TOUR_API_ENABLED: ${TOUR_API_ENABLED:-false}
+      TOUR_API_SERVICE_KEY: ${TOUR_API_SERVICE_KEY:-}
+      TOUR_API_MOBILE_APP: ${TOUR_API_MOBILE_APP:-TodayIt}
+      TOUR_API_TIMEOUT: ${TOUR_API_TIMEOUT:-30s}
+      TOUR_API_DAILY_BUDGET: ${TOUR_API_DAILY_BUDGET:-1000}
+      TOUR_API_BUDGET_ZONE: ${TOUR_API_BUDGET_ZONE:-Asia/Seoul}
+      REDTABLE_ENABLED: ${REDTABLE_ENABLED:-false}
+      REDTABLE_SERVICE_KEY: ${REDTABLE_SERVICE_KEY:-}
+      REDTABLE_TIMEOUT: ${REDTABLE_TIMEOUT:-30s}
+      REDTABLE_DAILY_BUDGET: ${REDTABLE_DAILY_BUDGET:-1000}
+      REDTABLE_BUDGET_ZONE: ${REDTABLE_BUDGET_ZONE:-Asia/Seoul}
+      CULTURE_ENABLED: ${CULTURE_ENABLED:-false}
+      CULTURE_SERVICE_KEY: ${CULTURE_SERVICE_KEY:-}
+      CULTURE_TIMEOUT: ${CULTURE_TIMEOUT:-30s}
+      CULTURE_DAILY_BUDGET: ${CULTURE_DAILY_BUDGET:-1000}
+      CULTURE_BUDGET_ZONE: ${CULTURE_BUDGET_ZONE:-Asia/Seoul}
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx320m
+    networks:
+      - worker-egress
+      - backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: "5"
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+networks:
+  worker-egress:

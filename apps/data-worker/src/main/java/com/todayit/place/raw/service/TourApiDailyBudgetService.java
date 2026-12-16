@@ -82,13 +82,13 @@ public class TourApiDailyBudgetService implements TourApiRequestBudget {
    * @return 소문자 16진수로 표현한 발급키 해시
    * @throws IllegalStateException 실행 환경이 SHA-256을 제공하지 않을 때
    */
-  private String hash(String key) {
+  static String hash(String key) {
     try {
       byte[] digest =
           MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8));
       return HexFormat.of().formatHex(digest);
     } catch (NoSuchAlgorithmException exception) {
-      throw new IllegalStateException("TourAPI 인증키 식별자를 계산할 수 없습니다.", exception);
+      throw new IllegalStateException("공급원 인증키 식별자를 계산할 수 없습니다.", exception);
     }
   }
 }

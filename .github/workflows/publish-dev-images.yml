@@ -26,6 +26,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: 배포 구성 검증
+        run: bash deploy/scripts/check-compose.sh
+
       - name: Java 21 설정
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:

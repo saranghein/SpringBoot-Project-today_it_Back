@@ -1,0 +1,11 @@
+[Unit]
+Description=Check GHCR for a new TodayIt data worker image
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+RandomizedDelaySec=15s
+Unit=todayit-worker-deploy.service
+
+[Install]
+WantedBy=timers.target

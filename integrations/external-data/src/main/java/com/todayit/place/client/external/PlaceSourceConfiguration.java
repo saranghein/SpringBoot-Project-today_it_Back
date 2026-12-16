@@ -48,31 +48,40 @@ public class PlaceSourceConfiguration {
    * 서울 레드테이블 원천을 등록합니다.
    *
    * @param properties 공급원별 인증·호출 설정
+   * @param budget 워커의 일일 호출 예산
    * @return 서울 상품 구현체
    */
   @Bean
   @ConditionalOnProperty(name = "todayit.place.sources.redtable.enabled", havingValue = "true")
-  public RedtablePlaceDataSource redtablePlaceDataSource(PlaceSourceProperties properties) {
+  public RedtablePlaceDataSource redtablePlaceDataSource(
+      PlaceSourceProperties properties, ObjectProvider<PlaceSourceRequestBudget> budget) {
     ProviderProperties redtable = properties.redtable();
     return new RedtablePlaceDataSource(
-        http("https://seoul.openapi.redtable.global", redtable.serviceKey(), redtable.timeout()));
+        http(
+            "https://seoul.openapi.redtable.global",
+            redtable.serviceKey(),
+            redtable.timeout(),
+            () -> budget.ifAvailable(limit -> limit.reserve("REDTABLE"))));
   }
 
   /**
    * 문화시설 원천을 등록합니다.
    *
    * @param properties 공급원별 인증·호출 설정
+   * @param budget 워커의 일일 호출 예산
    * @return 문화시설 구현체
    */
   @Bean
   @ConditionalOnProperty(name = "todayit.place.sources.culture.enabled", havingValue = "true")
-  public CulturePlaceDataSource culturePlaceDataSource(PlaceSourceProperties properties) {
+  public CulturePlaceDataSource culturePlaceDataSource(
+      PlaceSourceProperties properties, ObjectProvider<PlaceSourceRequestBudget> budget) {
     ProviderProperties culture = properties.culture();
     return new CulturePlaceDataSource(
         http(
             "https://apis.data.go.kr/B553457/nopenapi/rest/cultureartspaces",
             culture.serviceKey(),
-            culture.timeout()));
+            culture.timeout(),
+            () -> budget.ifAvailable(limit -> limit.reserve("CULTURE"))));
   }
 
   /**
@@ -84,19 +93,6 @@ public class PlaceSourceConfiguration {
   @Bean
   public PlaceDataSourceRegistry placeDataSourceRegistry(List<PlaceDataSource> sources) {
     return new PlaceDataSourceRegistry(sources);
-  }
-
-  /**
-   * 응답을 최대 2MiB로 제한하는 Client를 생성합니다. 인증키는 인코딩 전 값으로 전달합니다.
-   *
-   * @param baseUrl 고정된 공식 공급원 주소
-   * @param key 인코딩 전 발급키
-   * @param timeout 바인딩된 전체 응답 제한 시간
-   * @return 자동 재시도 없이 한 번 요청하는 공급원 HTTP Client
-   * @throws IllegalArgumentException 제한 시간이 양수가 아닐 때
-   */
-  private PlaceSourceHttpClient http(String baseUrl, String key, Duration timeout) {
-    return new PlaceSourceHttpClient(httpBuilder().build(), baseUrl, key, timeout);
   }
 
   /**

@@ -117,6 +117,17 @@ public interface ExternalPlaceRawRepository extends JpaRepository<ExternalPlaceR
       nativeQuery = true)
   void updateIngestionStatus(@Param("rawId") long rawId, @Param("status") String status);
 
+  /** 단건·일괄 수집이 공유하는 원본 갱신 및 반영 대기 전이 규칙이다. */
+  String UPSERT_SUCCESS_CONFLICT =
+      """
+      ON CONFLICT (provider, source_id) DO UPDATE
+      SET ingestion_status = CASE
+              WHEN external_place_raw.payload IS DISTINCT FROM EXCLUDED.payload THEN 'PENDING'
+              ELSE external_place_raw.ingestion_status END,
+          payload = EXCLUDED.payload, status = 'SUCCESS', error_code = NULL,
+          collected_at = EXCLUDED.collected_at, updated_at = CURRENT_TIMESTAMP
+      """;
+
   /**
    * 성공 원본을 교체하며 이전 실패 분류를 지웁니다.
    *
@@ -131,13 +142,8 @@ public interface ExternalPlaceRawRepository extends JpaRepository<ExternalPlaceR
           """
       INSERT INTO external_place_raw (provider, source_id, payload, status, collected_at, updated_at)
       VALUES (:provider, :sourceId, CAST(:payload AS jsonb), 'SUCCESS', :collectedAt, CURRENT_TIMESTAMP)
-      ON CONFLICT (provider, source_id) DO UPDATE
-      SET ingestion_status = CASE
-              WHEN external_place_raw.payload IS DISTINCT FROM EXCLUDED.payload THEN 'PENDING'
-              ELSE external_place_raw.ingestion_status END,
-          payload = EXCLUDED.payload, status = 'SUCCESS', error_code = NULL,
-          collected_at = EXCLUDED.collected_at, updated_at = CURRENT_TIMESTAMP
-      """,
+      """
+              + UPSERT_SUCCESS_CONFLICT,
       nativeQuery = true)
   void upsertSuccess(
       @Param("provider") String provider,

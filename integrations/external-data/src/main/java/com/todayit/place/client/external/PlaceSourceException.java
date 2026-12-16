@@ -22,14 +22,27 @@ public final class PlaceSourceException extends RuntimeException {
     return reason;
   }
 
-  /** 호출자가 재시도·검수를 결정하는 오류 분류입니다. */
+  /** 호출자가 재시도 여부와 검수 필요성을 판단하는 데 사용한다. */
   public enum Reason {
+    /** 인증 정보가 누락됐거나 공급원이 인증 요청을 거부한 경우를 나타낸다. */
     AUTHENTICATION,
+
+    /** 공급원이 호출 제한에 도달했다는 응답을 반환한 경우를 나타낸다. */
     RATE_LIMIT,
+
+    /** 애플리케이션에서 관리하는 일일 호출 예산을 소진한 경우를 나타낸다. */
     BUDGET_EXHAUSTED,
+
+    /** 타임아웃이나 공급원 서버 장애로 다시 시도할 수 있는 경우를 나타낸다. */
     TRANSIENT,
+
+    /** 요청 값이나 조회 조건이 허용 범위를 벗어난 경우를 나타낸다. */
     INVALID_REQUEST,
+
+    /** 응답의 형식, 필수 필드 또는 건수가 연동 계약을 충족하지 못한 경우를 나타낸다. */
     INVALID_RESPONSE,
+
+    /** 해당 공급원이 요청한 조회 방식이나 구성 요소를 지원하지 않는 경우를 나타낸다. */
     UNSUPPORTED
   }
 }

@@ -34,11 +34,12 @@ public class PlaceJobHistoryService {
    * 작업 시작을 별도 트랜잭션으로 커밋합니다.
    *
    * @param jobType 작업 코드
+   * @param provider 공급원 코드
    * @return 실행 식별자
    */
   @Transactional(propagation = Propagation.REQUIRES_NEW)
-  public long start(String jobType) {
-    return repository.start(jobType);
+  public long start(String jobType, String provider) {
+    return repository.start(jobType, provider);
   }
 
   /**

@@ -63,9 +63,11 @@ public class PlaceUpsertRunner implements ApplicationRunner {
   private void ingest() {
     PlaceIngestionResult result =
         switch (properties.mode()) {
-          case SAMPLE -> ingestionService.ingestTourApi(properties.limit());
-          case FULL -> ingestionService.ingestAllTourApi(properties.limit());
-          case RETRY_FAILED -> ingestionService.retryFailedTourApi(properties.limit());
+          case SAMPLE -> ingestionService.ingestSample(properties.provider(), properties.limit());
+          case FULL -> ingestionService.ingestAll(properties.provider(), properties.limit());
+          case CHANGED -> ingestionService.ingestChanged(properties.provider(), properties.limit());
+          case RETRY_FAILED ->
+              ingestionService.retryFailed(properties.provider(), properties.limit());
         };
     if (result.failed() > 0) {
       throw new IllegalStateException(

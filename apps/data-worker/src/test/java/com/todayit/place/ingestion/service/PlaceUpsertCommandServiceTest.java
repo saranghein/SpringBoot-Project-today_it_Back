@@ -61,6 +61,7 @@ class PlaceUpsertCommandServiceTest {
         service.upsert(
             new PlaceNormalizationResult(
                 1,
+                "TOUR_API",
                 "001",
                 Status.REVIEW_REQUIRED,
                 PlaceNormalizationResult.Reason.CATEGORY_UNMAPPED,
@@ -129,6 +130,7 @@ class PlaceUpsertCommandServiceTest {
   private PlaceNormalizationResult normalized() {
     return new PlaceNormalizationResult(
         1,
+        "TOUR_API",
         "001",
         Status.NORMALIZED,
         null,

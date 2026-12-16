@@ -22,7 +22,7 @@ public class PlaceJobRunRepository {
 
   /** 시작 전에 이력·실패 테이블 Migration 적용 여부를 확인합니다. */
   public void verifyReady() {
-    jdbc.queryForList("SELECT place_job_run_id FROM place_job_run WHERE FALSE");
+    jdbc.queryForList("SELECT place_job_run_id, provider FROM place_job_run WHERE FALSE");
     jdbc.queryForList("SELECT external_place_raw_id FROM place_ingestion_failure WHERE FALSE");
   }
 
@@ -30,14 +30,16 @@ public class PlaceJobRunRepository {
    * 실행 시작을 기록합니다.
    *
    * @param jobType 작업 코드
+   * @param provider 공급원 코드
    * @return 실행 식별자
    */
   @Transactional(propagation = Propagation.MANDATORY)
-  public long start(String jobType) {
+  public long start(String jobType, String provider) {
     return jdbc.queryForObject(
-        "INSERT INTO place_job_run (job_type) VALUES (?) RETURNING place_job_run_id",
+        "INSERT INTO place_job_run (job_type, provider) VALUES (?, ?) RETURNING place_job_run_id",
         Long.class,
-        jobType);
+        jobType,
+        provider);
   }
 
   /**
