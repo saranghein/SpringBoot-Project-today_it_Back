@@ -69,3 +69,5 @@ springdoc:
     enabled: ${OPENAPI_ENABLED:false}
 scalar:
   enabled: ${OPENAPI_ENABLED:false}
+  page-title: TodayIt API
+  favicon: /scalar/favicon.png
